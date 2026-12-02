@@ -81,9 +81,11 @@ FP16 与 RTN 两支的偏差在 **0.1%–3.7%** 内，说明评测链路正确�
 ├── report_src/                技术报告 LaTeX 源码
 │   ├── main.tex / sections/   43 页，16 个编号公式，附录 A–D
 │   └── figures/               报告用矢量图
-└── report/
-    ├── GPTQ_technical_report.pdf   43 页技术报告
-    └── *.png                        三张关键图（便于在 README 中直接引用）
+├── report/
+│   ├── GPTQ_technical_report.pdf   43 页技术报告
+│   └── *.png                        三张关键图（便于在 README 中直接引用）
+└── docs/
+    └── 答辩预设问答.md              17 个高频问题与参考答法
 ```
 
 ## 快速开始
