@@ -1,0 +1,6 @@
+# 仅安装量化核心与 9 项性质测试所需依赖（纯 CPU，无需 PyTorch）
+# 对应 requirements.txt 中的 [core] 层。
+
+numpy==1.24.4
+scipy==1.11.4
+matplotlib==3.7.5

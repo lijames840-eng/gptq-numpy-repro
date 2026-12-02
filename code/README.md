@@ -15,7 +15,8 @@ GPU         NVIDIA GeForce RTX 3060 Laptop，6 GB 显存
 显存实测    OPT-125M fp16 batch=1 峰值 0.98 GB；OPT-1.3B fp16 峰值 4.45 GB
 
 安装：
-    pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+    pip install -r requirements-core.txt -i https://pypi.tuna.tsinghua.edu.cn/simple   # 只跑测试
+    # 真实模型另需：pip install -r requirements.txt
 
 模型与语料下载（huggingface.co 不可直连时使用镜像）：
     set HF_ENDPOINT=https://hf-mirror.com

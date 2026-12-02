@@ -3,7 +3,7 @@
 
 目的：把"实现差异"与"校准数据差异"分开。
 用法：
-    python scripts/run_official_gptq.py --model D:\\hf_models\\opt-125m --bits 3 \
+    python scripts/run_official_gptq.py --model hf_models/opt-125m --bits 3 \
         --tokens 32768 --group -1
 """
 import argparse

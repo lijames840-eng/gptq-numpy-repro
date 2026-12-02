@@ -4,7 +4,7 @@
 > 用 NumPy 从零实现逐列量化与误差补偿，在 OPT-125M / 350M / 1.3B 上验证困惑度，
 > 并如实记录一个**未消除**的数值差距及其定位过程。
 
-[![tests](https://img.shields.io/badge/tests-9%2F9%20pass-brightgreen)](#验证)
+[![tests](https://github.com/lijames840-eng/gptq-numpy-repro/actions/workflows/tests.yml/badge.svg)](https://github.com/lijames840-eng/gptq-numpy-repro/actions/workflows/tests.yml)
 [![python](https://img.shields.io/badge/python-3.9%2B-blue)](#环境)
 [![report](https://img.shields.io/badge/report-PDF%2043p-informational)](report/GPTQ_technical_report.pdf)
 
@@ -75,7 +75,7 @@ FP16 与 RTN 两支的偏差在 **0.1%–3.7%** 内，说明评测链路正确�
 │   ├── scripts/               数据准备、冒烟测试、诊断与对照脚本
 │   ├── results/               *.csv、SUMMARY.md、tables_for_report.md
 │   ├── figures/               14 张实验图（PDF + SVG 矢量，由代码生成）
-│   └── third_party/           官方实现（仅作对照，来源已注明）
+│   └── third_party/           官方实现（Apache-2.0，仅作对照，见其 README）
 ├── report_src/                技术报告 LaTeX 源码
 │   ├── main.tex / sections/   43 页，16 个编号公式，附录 A–D
 │   └── figures/               报告用矢量图
@@ -87,9 +87,15 @@ FP16 与 RTN 两支的偏差在 **0.1%–3.7%** 内，说明评测链路正确�
 ## 快速开始
 
 ```bash
-git clone <your-repo-url>
-cd <repo>/code
+git clone https://github.com/lijames840-eng/gptq-numpy-repro.git
+cd gptq-numpy-repro/code
+
+# 只跑测试（纯 CPU，约 200 MB）
+pip install -r requirements-core.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+
+# 跑真实模型（额外装 PyTorch / Transformers）
 pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+# CUDA 用户请单独装 torch：pip install torch==2.0.1 --index-url https://download.pytorch.org/whl/cu118
 ```
 
 **1. 只跑正确性测试（不需要模型、不需要 GPU，约 5 秒）**
@@ -170,7 +176,7 @@ Linux / macOS 用 `export` 替代 `set`，路径用正斜杠。
 
 ## 致谢与来源
 
-- 原始论文与官方实现：[IST-DASLab/gptq](https://github.com/IST-DASLab/gptq)（其 `gptq.py` / `quant.py` / `opt.py` 原样存放于 `code/third_party/`，仅用于对照实验）
+- 原始论文与官方实现：[IST-DASLab/gptq](https://github.com/IST-DASLab/gptq)（其 `gptq.py` / `quant.py` / `opt.py` 原样存放于 `code/third_party/gptq_official/`，附 Apache-2.0 许可证，仅用于对照实验，不影响正式结果）
 - 模型：[facebook/opt-125m](https://huggingface.co/facebook/opt-125m) 等
 - 语料：WikiText-2
 

@@ -22,8 +22,8 @@
 | pypi.tuna.tsinghua.edu.cn | 连通（30 ms） |
 | hf-mirror.com | 连通（1.2 s） |
 | huggingface.co | **超时**，必须走镜像 |
-| OPT-125M 下载 | 2.1 s（已缓存于 `D:\hf_models\opt-125m`） |
-| OPT-1.3B 下载 | 270 s，2.45 GB（`D:\hf_models\opt-1.3b`） |
+| OPT-125M 下载 | 2.1 s（已缓存于模型目录 `$OPT_125M_PATH`） |
+| OPT-1.3B 下载 | 270 s，2.45 GB（`$HF_MODELS_DIR/opt-1.3b`） |
 | WikiText-2 | train 10.9 M 字符、test 1.29 M 字符，已转纯文本 |
 
 ## 3 正确性测试（9/9 通过）
