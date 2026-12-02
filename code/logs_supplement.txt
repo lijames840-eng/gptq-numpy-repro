@@ -1,0 +1,124 @@
+=== 1.3B per-row ===
+site-packages/transformers\tokenization_utils_base.py:1601: FutureWarning: `clean_up_tokenization_spaces` was not set. It will be set to `True` by default. This behavior will be depracted in transformers v4.45, and will be then set to `False` by default. For more details check this issue: https://github.com/huggingface/transformers/issues/31884
+  warnings.warn(
+site-packages/torch\_utils.py:776: UserWarning: TypedStorage is deprecated. It will be removed in the future and UntypedStorage will be the only storage class. This should only matter to you if you are using storages directly.  To access UntypedStorage directly, use tensor.untyped_storage() instead of tensor.storage()
+  return self.fget.__get__(instance, owner)()
+opt-1.3b-ginf: 校准 8192 token × 4 批；测试 138 窗口
+  RTN-4/g-1    PPL 49.9477  (115.3 s, 峰值 4.45 GB)
+    [check] block0 recompute vs cached input, max abs diff = 0.00e+00
+    block  1/24  53.2s
+    block  2/24  104.9s
+    block  3/24  148.6s
+    block  4/24  197.1s
+    block  5/24  238.9s
+    block  6/24  280.9s
+    block  7/24  322.7s
+    block  8/24  365.3s
+    block  9/24  408.1s
+    block 10/24  450.1s
+    block 11/24  492.9s
+    block 12/24  546.6s
+    block 13/24  589.2s
+    block 14/24  631.6s
+    block 15/24  675.4s
+    block 16/24  719.0s
+    block 17/24  761.6s
+    block 18/24  804.5s
+    block 19/24  851.6s
+    block 20/24  898.5s
+    block 21/24  940.5s
+    block 22/24  982.1s
+    block 23/24  1023.8s
+    block 24/24  1064.6s
+  GPTQ-4/g-1   PPL 16.5406  (507.4 s, 峰值 4.45 GB)
+  RTN-3/g-1    PPL 13011.1511  (522.8 s, 峰值 4.45 GB)
+    [check] block0 recompute vs cached input, max abs diff = 0.00e+00
+    block  1/24  52.3s
+    block  2/24  95.6s
+    block  3/24  137.8s
+    block  4/24  180.2s
+    block  5/24  222.2s
+    block  6/24  264.7s
+    block  7/24  308.2s
+    block  8/24  349.9s
+    block  9/24  390.1s
+    block 10/24  430.5s
+    block 11/24  471.3s
+    block 12/24  512.3s
+    block 13/24  552.7s
+    block 14/24  592.7s
+    block 15/24  633.1s
+    block 16/24  673.4s
+    block 17/24  713.6s
+    block 18/24  753.8s
+    block 19/24  794.2s
+    block 20/24  834.6s
+    block 21/24  875.0s
+    block 22/24  915.4s
+    block 23/24  955.6s
+    block 24/24  995.0s
+  GPTQ-3/g-1   PPL 44.2287  (503.9 s, 峰值 4.45 GB)
+结果： .\results\e5_opt-1.3b-ginf.csv
+=== 350M per-row ===
+site-packages/transformers\tokenization_utils_base.py:1601: FutureWarning: `clean_up_tokenization_spaces` was not set. It will be set to `True` by default. This behavior will be depracted in transformers v4.45, and will be then set to `False` by default. For more details check this issue: https://github.com/huggingface/transformers/issues/31884
+  warnings.warn(
+site-packages/torch\_utils.py:776: UserWarning: TypedStorage is deprecated. It will be removed in the future and UntypedStorage will be the only storage class. This should only matter to you if you are using storages directly.  To access UntypedStorage directly, use tensor.untyped_storage() instead of tensor.storage()
+  return self.fget.__get__(instance, owner)()
+opt-350m-ginf: 校准 32768 token × 16 批；测试 138 窗口
+  FP16         PPL 21.8809  (49.6 s, 峰值 1.72 GB)
+  RTN-4/g-1    PPL 26.4873  (49.2 s, 峰值 1.72 GB)
+    [check] block0 recompute vs cached input, max abs diff = 0.00e+00
+    block  1/24  5.9s
+    block  2/24  11.8s
+    block  3/24  17.6s
+    block  4/24  23.5s
+    block  5/24  29.1s
+    block  6/24  34.8s
+    block  7/24  40.4s
+    block  8/24  46.1s
+    block  9/24  52.3s
+    block 10/24  57.9s
+    block 11/24  63.7s
+    block 12/24  69.3s
+    block 13/24  75.0s
+    block 14/24  80.5s
+    block 15/24  86.2s
+    block 16/24  91.8s
+    block 17/24  97.5s
+    block 18/24  103.3s
+    block 19/24  108.9s
+    block 20/24  114.7s
+    block 21/24  120.3s
+    block 22/24  126.0s
+    block 23/24  131.7s
+    block 24/24  138.0s
+  GPTQ-4/g-1   PPL 24.9587  (49.3 s, 峰值 1.72 GB)
+  RTN-3/g-1    PPL 84.0133  (49.2 s, 峰值 1.72 GB)
+    [check] block0 recompute vs cached input, max abs diff = 0.00e+00
+    block  1/24  5.5s
+    block  2/24  11.0s
+    block  3/24  16.5s
+    block  4/24  22.1s
+    block  5/24  27.6s
+    block  6/24  33.4s
+    block  7/24  39.1s
+    block  8/24  44.8s
+    block  9/24  50.3s
+    block 10/24  56.0s
+    block 11/24  61.7s
+    block 12/24  67.3s
+    block 13/24  72.9s
+    block 14/24  78.4s
+    block 15/24  84.1s
+    block 16/24  89.8s
+    block 17/24  95.4s
+    block 18/24  101.0s
+    block 19/24  106.5s
+    block 20/24  112.1s
+    block 21/24  117.7s
+    block 22/24  123.3s
+    block 23/24  128.9s
+    block 24/24  134.3s
+  GPTQ-3/g-1   PPL 43.2151  (49.1 s, 峰值 1.72 GB)
+结果： .\results\e5_opt-350m-ginf.csv
+=== ALL DONE ===

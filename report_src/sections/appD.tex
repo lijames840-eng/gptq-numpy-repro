@@ -1,0 +1,24 @@
+\needspace{17\baselineskip}
+\section{运行说明摘要}
+\label{sec:app-d}
+
+运行分四步：装依赖、设镜像、按序执行四个入口、核对产物；命令均在本机Python 3.9下验证通过。
+
+{\small
+\begin{verbatim}
+# (1) 依赖与镜像
+pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+set HF_ENDPOINT=https://hf-mirror.com
+# (2) 四个入口，按耗时递增执行
+python tests/run_tests.py      # 9 项性质测试，约 5 秒
+python run_synthetic.py        # E1-E4 合成实验，约 90 秒
+python run_layers.py           # 六个真实层，约 2 分钟
+python run_opt.py --model <路径> --tag <名> --tokens 32768 \
+       --configs "fp16,rtn4,gptq4,rtn3,gptq3" --groups -1
+       # 全模型：125M 约 5 分钟，1.3B 约 65 分钟
+# (3) 预期产物
+results/*.csv   results/SUMMARY.md   figures/*.pdf   figures/*.svg
+\end{verbatim}
+}
+
+常见问题：显存不足时改用fp16与batch=1；下载超时需确认镜像变量已设置；中文出图缺字时检查\texttt{plots.py}的字体列表。

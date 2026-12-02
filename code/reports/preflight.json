@@ -1,0 +1,109 @@
+{
+  "timestamp": "2026-11-22 14:18:17",
+  "env": {
+    "python": "3.9.25",
+    "platform": "Windows-10-10.0.26100-SP0",
+    "numpy": "1.24.4",
+    "cwd": ".",
+    "scipy": "1.11.4",
+    "matplotlib": "3.7.5",
+    "torch": "2.0.1+cu118",
+    "transformers": null,
+    "huggingface_hub": null,
+    "pandas": null,
+    "cuda": true,
+    "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU",
+    "gpu_mem_gb": 6.0
+  },
+  "net": {
+    "hf-mirror.com": {
+      "ok": true,
+      "ms": 1236
+    },
+    "pypi.tuna.tsinghua.edu.cn": {
+      "ok": true,
+      "ms": 30
+    },
+    "huggingface.co": {
+      "ok": false,
+      "err": "timeout"
+    }
+  },
+  "tests": {
+    "returncode": 0,
+    "summary": "通过 9 / 9",
+    "stderr": ""
+  },
+  "bench": [
+    {
+      "d_out": 256,
+      "d_in": 512,
+      "n": 128,
+      "bits": 4,
+      "g": 128,
+      "t_H_s": 0.002,
+      "t_chol_s": 0.17,
+      "t_gptq_s": 0.307,
+      "peak_mb": 21.0,
+      "rel_out_err": 0.0370493
+    },
+    {
+      "d_out": 256,
+      "d_in": 1024,
+      "n": 128,
+      "bits": 4,
+      "g": 128,
+      "t_H_s": 0.009,
+      "t_chol_s": 0.543,
+      "t_gptq_s": 0.904,
+      "peak_mb": 78.0,
+      "rel_out_err": 0.0261563
+    },
+    {
+      "d_out": 512,
+      "d_in": 2048,
+      "n": 128,
+      "bits": 4,
+      "g": 128,
+      "t_H_s": 0.035,
+      "t_chol_s": 1.288,
+      "t_gptq_s": 3.632,
+      "peak_mb": 312.1,
+      "rel_out_err": 0.0182408
+    },
+    {
+      "d_out": 256,
+      "d_in": 4096,
+      "n": 128,
+      "bits": 4,
+      "g": 128,
+      "t_H_s": 0.148,
+      "t_chol_s": 4.861,
+      "t_gptq_s": 19.603,
+      "peak_mb": 1176.2,
+      "rel_out_err": 0.0130587
+    }
+  ],
+  "figure": {
+    "pdf": ".\\reports\\preflight_font_check.pdf",
+    "bytes": 21055,
+    "is_pdf": true,
+    "backend": "agg",
+    "font": "Microsoft YaHei"
+  },
+  "models": {
+    "OPT-125M": {
+      "hidden": 768,
+      "ffn": 3072,
+      "layers": 12,
+      "线性层/层": "q,k,v,out: 768×768；fc1: 3072×768；fc2: 768×3072"
+    },
+    "OPT-1.3B": {
+      "hidden": 2048,
+      "ffn": 8192,
+      "layers": 24,
+      "线性层/层": "q,k,v,out: 2048×2048；fc1: 8192×2048；fc2: 2048×8192"
+    }
+  },
+  "elapsed_s": 43.9
+}

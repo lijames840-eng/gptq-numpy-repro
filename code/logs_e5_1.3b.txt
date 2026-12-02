@@ -1,0 +1,61 @@
+site-packages/transformers\tokenization_utils_base.py:1601: FutureWarning: `clean_up_tokenization_spaces` was not set. It will be set to `True` by default. This behavior will be depracted in transformers v4.45, and will be then set to `False` by default. For more details check this issue: https://github.com/huggingface/transformers/issues/31884
+  warnings.warn(
+site-packages/torch\_utils.py:776: UserWarning: TypedStorage is deprecated. It will be removed in the future and UntypedStorage will be the only storage class. This should only matter to you if you are using storages directly.  To access UntypedStorage directly, use tensor.untyped_storage() instead of tensor.storage()
+  return self.fget.__get__(instance, owner)()
+opt-1.3b: 校准 8192 token × 4 批；测试 138 窗口
+  FP16         PPL 14.6518  (116.9 s, 峰值 4.45 GB)
+  RTN-4/g128   PPL 15.3862  (116.3 s, 峰值 4.45 GB)
+    [check] block0 recompute vs cached input, max abs diff = 0.00e+00
+    block  1/24  46.8s
+    block  2/24  90.2s
+    block  3/24  134.2s
+    block  4/24  176.4s
+    block  5/24  218.4s
+    block  6/24  261.9s
+    block  7/24  306.6s
+    block  8/24  351.3s
+    block  9/24  395.9s
+    block 10/24  440.9s
+    block 11/24  485.1s
+    block 12/24  530.2s
+    block 13/24  575.0s
+    block 14/24  620.3s
+    block 15/24  665.8s
+    block 16/24  711.6s
+    block 17/24  757.0s
+    block 18/24  802.0s
+    block 19/24  847.2s
+    block 20/24  893.4s
+    block 21/24  938.3s
+    block 22/24  983.1s
+    block 23/24  1028.7s
+    block 24/24  1073.9s
+  GPTQ-4/g128  PPL 15.2917  (510.4 s, 峰值 4.45 GB)
+  RTN-3/g128   PPL 123.0893  (513.4 s, 峰值 4.45 GB)
+    [check] block0 recompute vs cached input, max abs diff = 0.00e+00
+    block  1/24  40.2s
+    block  2/24  74.7s
+    block  3/24  108.9s
+    block  4/24  142.7s
+    block  5/24  175.7s
+    block  6/24  209.4s
+    block  7/24  244.1s
+    block  8/24  279.1s
+    block  9/24  312.2s
+    block 10/24  347.2s
+    block 11/24  381.6s
+    block 12/24  416.2s
+    block 13/24  451.4s
+    block 14/24  485.6s
+    block 15/24  518.6s
+    block 16/24  552.2s
+    block 17/24  585.6s
+    block 18/24  620.4s
+    block 19/24  654.2s
+    block 20/24  688.8s
+    block 21/24  722.8s
+    block 22/24  756.7s
+    block 23/24  790.9s
+    block 24/24  823.2s
+  GPTQ-3/g128  PPL 18.4521  (692.6 s, 峰值 4.45 GB)
+结果： .\results\e5_opt-1.3b.csv

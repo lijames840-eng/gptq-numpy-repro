@@ -1,0 +1,25 @@
+\needspace{24\baselineskip}
+\section{独立核验记录}
+\label{sec:app-c}
+
+七项独立核验的对象、方法、证据与结论见表\ref{tab:verify}。
+
+\begin{center}
+\captionof{table}{七项独立核验记录}
+\label{tab:verify}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{4.5cm}>{\raggedright\arraybackslash}p{4.5cm}>{\raggedright\arraybackslash}p{2.0cm}}
+\toprule
+编号 & 对象 & 方法 & 证据 & 结论 \\
+\midrule
+V1 & 题录与会址 & arXiv页面$+$OpenReview$+$DBLP三源交叉 & 标题、Comments、forum id一致 & 一致 \\
+V2 & $H$的系数2 & 对$\hat W$求Hessian独立推导 & 梯度$-2(W-\hat W)XX^{\top}$，Hessian $2XX^{\top}$ & 一致 \\
+V3 & OBS补偿式 & 拉格朗日法推导$+$$2\times2$手算$+$单元测试 & $\Delta w=(-0.3,0.15)$，二次型$0.74\to0.135$ & 一致 \\
+V4 & Cholesky与秩一降级 & 两套实现互证$+$逐层对拍 & 差0.0；朴素读法误差显著偏高，修正后0.0337 & 已修正 \\
+V5 & 逐block流水线 & 用缓存输入复算4个block & 最大差$0.00\times10^{0}$ & 一致 \\
+V6 & 8-bit无损性 & 量化后困惑度与FP16对比 & 27.368对27.377 & 一致 \\
+V7 & 与论文差距 & 官方实现同数据复跑$+$六组消融 & 官方57.93；扰动下稳定 & 未消除，已定位 \\
+\bottomrule
+\end{tabular}
+\end{center}

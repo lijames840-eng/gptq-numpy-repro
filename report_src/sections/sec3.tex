@@ -1,0 +1,104 @@
+\section{模型、符号与假设}
+\label{sec:model}
+
+\subsection{记号}
+\label{sec:notation}
+
+全文记号统一如表\ref{tab:notation}，后文不再重复定义；维度一列同时给出矩阵形状，便于对照第4章的推导。
+
+\begin{table}[h]
+\centering
+\caption{符号表}
+\label{tab:notation}
+\begin{tabular}{lll}
+\toprule
+符号 & 含义 & 维度/说明 \\
+\midrule
+$W$ & 原始全精度权重 & $d_{\mathrm{out}}\times d_{\mathrm{in}}$ \\
+$\hat W$ & 量化后权重 & 同维，取值限于网格 \\
+$X$ & 校准输入激活 & $d_{\mathrm{in}}\times n$ \\
+$Y$ & 原始层输出$WX$ & $d_{\mathrm{out}}\times n$ \\
+$E$ & 权重误差$W-\hat W$ & $d_{\mathrm{out}}\times d_{\mathrm{in}}$ \\
+$H$ & Gram/近似Hessian，$2XX^{\top}$ & $d_{\mathrm{in}}\times d_{\mathrm{in}}$，对称半正定 \\
+$H_d$ & 阻尼后的二阶矩阵$H+\lambda I$ & 正定，可Cholesky \\
+$U$ & $H_d^{-1}$的上三角Cholesky因子 & $H_d^{-1}=U^{\top}U$ \\
+$q(\cdot)$ & 标量量化函数 & 映射到$b$-bit网格 \\
+$s,z$ & 量化比例因子与零点 & 每行（每组）独立 \\
+$b,g$ & 比特数与分组大小 & $g=\infty$表示整行一组 \\
+$\lambda$ & 阻尼系数 & 取$\mathrm{mean}(\mathrm{diag}\,H)$的1\% \\
+$B$ & 惰性分块的块宽 & 论文取128 \\
+$\delta$ & 单坐标量化误差$w_q-q(w_q)$ & 标量，全篇符号统一 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{量化网格}
+\label{sec:grid}
+
+对$b$比特的非对称均匀量化，网格由每行的最小值$lo$与最大值$hi$确定：
+\begin{equation}
+\label{eq:grid}
+s=\frac{hi-lo}{2^{b}-1},\qquad z=\mathrm{round}\left(-\frac{lo}{s}\right),
+\end{equation}
+\begin{equation}
+\label{eq:quant}
+q(w)=s\cdot\left(\mathrm{clamp}\left(\mathrm{round}\left(\frac{w}{s}\right)+z,\ 0,\ 2^{b}-1\right)-z\right),
+\end{equation}
+其中clamp保证码字落在$[0,2^{b}-1]$。分组量化把一行的列按$g$个一组切开，每组独立计算$(s,z)$，因此每组的18个额外比特（16~bit的scale加2~bit的zero）要按$g$折算：每权重比特数$=b+18/g$。$g=1024$时约$+0.02$~bit，$g=128$时约$+0.14$~bit，与论文给出的数值一致。
+
+需要强调：网格一旦由原始权重确定，就不再随补偿过程重新估计。这一点对复现至关重要，否则基线不再公平。
+
+\subsection{层输出重构目标}
+\label{sec:objective}
+
+不是最小化$\|W-\hat W\|_F$，而是最小化校准输入下的输出偏差：
+\begin{equation}
+\label{eq:objective}
+\min_{\hat W}\ \|WX-\hat WX\|_F^{2},\qquad \text{s.t.}\ \hat W\in\mathcal{Q}_b,
+\end{equation}
+原论文把这一目标称为逐层重构（layer-wise reconstruction），并对每一层独立求解；上式与论文的目标函数等价，只是省略了$1/n$的归一化系数（不影响argmin）。之所以能把整网量化拆成逐层独立的问题，靠的是\ref{sec:assume}节假设(b)：层间误差不回溯。论文以逐层重构为前提展开方法，把由此带来的误差留给实验检验——这正是第6章要对照的落脚点。
+
+Frobenius范数把所有校准样本、所有输出通道的平方误差累加在一起，因此它衡量的是“这批输入下，这一层的输出错了多少”。
+
+\subsection{迹形式与Gram矩阵}
+\label{sec:trace}
+
+令$E=W-\hat W$，利用$\|A\|_F^{2}=\mathrm{tr}(AA^{\top})$：
+\begin{equation}
+\label{eq:trace}
+\|WX-\hat WX\|_F^{2}=\mathrm{tr}\left((W-\hat W)XX^{\top}(W-\hat W)^{\top}\right),
+\end{equation}
+定义$H=2XX^{\top}$，则上式等价于
+\begin{equation}
+\label{eq:quad}
+\|WX-\hat WX\|_F^{2}=\frac{1}{2}\mathrm{tr}\left(EHE^{\top}\right),\qquad H=2XX^{\top}.
+\end{equation}
+系数2并非任意选取：把$f(\hat W)=\|WX-\hat WX\|_F^{2}$对$\hat W$求梯度，得$-2(W-\hat W)XX^{\top}$，再对$\hat W$求导即得Hessian $2XX^{\top}$。也就是说，$H$正是该目标函数的二阶导，而二次型$\frac{1}{2}\mathrm{tr}(EHE^{\top})$是它在最优点附近的精确展开（此处目标本身就是二次的，故展开是精确的）。
+
+这个写法带来两个好处：其一，误差被$H$加权，$H$的大特征值方向“贵”、小特征值方向“便宜”，补偿因此有了方向可借；其二，$H$只依赖$X$，与$W$无关，这为第\ref{sec:share}节的“共享列序”埋下伏笔。
+
+原论文直接记$H=2XX^{\top}$，本报告沿用同一记号，以便与论文的公式逐项对照。不同实现常把$1/n$或$2/n$并入$H$的定义（官方代码在累加校准样本时乘了$\sqrt{2/n}$），由于阻尼按$\mathrm{mean}(\mathrm{diag}\,H)$取比例，这些常数因子不改变算法的任何一步——这一点在\ref{sec:damp}节说明，也是本报告能直接对拍官方实现的前提之一。
+
+\subsection{$H$的性质}
+\label{sec:hprop}
+
+$H=2XX^{\top}$对称半正定。若校准样本数$n$小于输入维度$d_{\mathrm{in}}$，则$\mathrm{rank}(H)\le n<d_{\mathrm{in}}$，$H$奇异；即便$n$足够，若某些输入维度高度共线，$H$的条件数也会非常大。实测中OPT各层的$\mathrm{cond}(H)$在$10^{4}$--$10^{7}$之间，个别层（fc2，输入为GELU输出、含大量精确零）可达$10^{16}$。
+
+条件数大意味着$H^{-1}$对扰动极其敏感——这一点在第6章会成为解释实验差距的关键。
+
+\subsection{阻尼}
+\label{sec:damp}
+
+为恢复正定性并抑制补偿步长过大，对$H$加阻尼：
+\begin{equation}
+\label{eq:damp}
+H_d=H+\lambda I,\qquad \lambda=\lambda_0\cdot\mathrm{mean}\left(\mathrm{diag}\,H\right).
+\end{equation}
+$\lambda$取对角均值的一个比例，使阻尼与$H$的整体尺度无关：把$H$乘以任意常数$c$，$\lambda$也随之乘$c$，$H_d$与$H_d^{-1}$的比例关系不变。因此后文无论用$H$还是$2XX^{\top}/n$的写法，算法都不变。取1\%这一具体比例来自原论文的设置，官方实现亦沿用；它并非理论推导的结果，而是经验取值，第\ref{sec:calib}节用一组扫描说明它的实际作用边界。
+
+阻尼有两个作用，实验中可以分开看到：保证Cholesky分解存在（$n<d_{\mathrm{in}}$时无阻尼必然失败）；以及在$H$估计不准时抑制补偿方向上的噪声。第\ref{sec:calib}节的实验显示，样本少时加大阻尼收益明显，样本充足时几乎无影响——这说明它补偿的是估计误差，而非模型误差。后文第4章凡写$H$与$H^{-1}$，均指这里的$H_d$与$H_d^{-1}$，不再重复下标。
+
+\subsection{假设与适用范围}
+\label{sec:assume}
+
+三条显式假设：(a)校准分布能代表推理分布；(b)各层独立量化，不考虑层间误差传播；(c)只量化权重，激活保持FP16。由此带来的限制是：校准集过窄会让$H$失真；层独立的局部最优不等于端到端最优；比特过低时网格过粗，补偿空间不足。这些限制在第7章展开。

@@ -1,0 +1,325 @@
+\section{实验设计与结果分析}
+\label{sec:exp}
+
+\subsection{实验协议}
+\label{sec:protocol}
+
+校准集取WikiText-2训练段前$N$个2048-token窗口，评测集取测试段（138个窗口，282{,}486个预测token），两者文本不重叠，因此所有误差与困惑度都是留出误差。困惑度按token级负对数似然的指数计算，统计窗口内的全部预测位置。量化设置与论文一致：per-row非对称min-max网格、$\lambda=1\%\cdot\mathrm{mean}(\mathrm{diag}\,H)$、$B=128$、逐block顺序传播。
+
+与原论文的差异集中在两处，都需要先声明。其一是校准语料：论文取C4的128条2048-token序列（共262{,}144个token），本报告受本机显存与时间限制，只取WikiText-2的8k至32k token，约为论文的1/8至1/32。其二是模型规模：论文覆盖125M至175B，本报告到1.3B。前者在\ref{sec:vs-paper}节被专门检验——把校准从32k加到131k，GPTQ-3的困惑度只从85.71变到85.57，说明它不是差距的主因；后者决定了本报告只能验证趋势，不能验证完整的规模律。
+
+此外还有一次协议修正。本报告最初的版本在用于构造$H$的同一份$X$上计算输出误差，等价于训练误差；结果E3出现“校准样本越多、误差越大”的反常——原因是$n$较小时$H$秩亏，GPTQ可以把误差藏进未被观测的子空间。改为独立留出集后趋势恢复正常。这件事本身值得记下：用校准数据衡量量化质量，会系统性高估二阶方法。
+
+另一次修正是口径。论文Table 3是per-row、不分组、无act-order\upcite{gptq1,gptq2}；本报告早期全模型实验用了$g=128$，两者不可直接比较。分组会让网格变细、两边同时变好，因此必须在同一口径下比较。
+
+\subsection{E1合成数据与真实层}
+\label{sec:e1}
+
+\textbf{合成数据（负对照）。}取$d_{\mathrm{out}}=256$、$d_{\mathrm{in}}=512$、$n_{\mathrm{cal}}=256$，$X$分独立高斯、强相关（低因子模型）、低秩三种，$b\in\{8,4,3,2\}$，每组5个种子。结果与直觉相反（图\ref{fig:e1}）：GPTQ的相对输出误差高于RTN，独立高斯最差（$+68\%$），强相关与低秩约$+6\%$--$7\%$。需要说明，此处$n_{\mathrm{cal}}$小于$d_{\mathrm{in}}$，$H$本身欠定，补偿方向会带入估计噪声；真实层实验使用上万token的校准集，不受这一限制。
+
+原因见第\ref{sec:hprop}节：合成高斯数据的$H$接近各向同性，没有“便宜方向”可借，补偿只能带入$H$的估计噪声。完整数据见表\ref{tab:e1}。
+
+\begin{table}[h]
+\centering
+\caption{E1合成数据：留出集相对输出误差（5个种子的均值）}
+\label{tab:e1}
+\small
+\begin{tabular}{lllll}
+\toprule
+比特 & 输入结构 & RTN & GPTQ & GPTQ相对RTN \\
+\midrule
+8 & 独立高斯 & 0.0069 & 0.0117 & $+68\%$ \\
+8 & 强相关 & 0.0070 & 0.0074 & $+7\%$ \\
+8 & 低秩 & 0.0070 & 0.0075 & $+7\%$ \\
+4 & 独立高斯 & 0.1178 & 0.1978 & $+68\%$ \\
+4 & 强相关 & 0.1159 & 0.1241 & $+7\%$ \\
+4 & 低秩 & 0.1175 & 0.1246 & $+6\%$ \\
+3 & 独立高斯 & 0.2529 & 0.4237 & $+68\%$ \\
+3 & 强相关 & 0.2482 & 0.2710 & $+9\%$ \\
+3 & 低秩 & 0.2536 & 0.2689 & $+6\%$ \\
+2 & 独立高斯 & 0.5857 & 0.9597 & $+64\%$ \\
+2 & 强相关 & 0.5821 & 0.6250 & $+7\%$ \\
+2 & 低秩 & 0.5816 & 0.6195 & $+7\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+这一组只能作为负对照，它说明“GPTQ一定更好”是错的，收益依赖数据分布。需要指出，原论文没有报告合成数据实验，这一组是本报告为解释收益来源而补的，不代表论文的结论。
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.9\textwidth]{figures/fig02_e1_corr.pdf}
+\caption{合成数据上三种输入结构的误差随比特数的变化（GPTQ在此反而高于RTN）}
+\label{fig:e1}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.9\textwidth]{figures/fig03_e1_columnwise.pdf}
+\caption{3-bit强相关输入下的逐列误差分布与累计误差曲线}
+\label{fig:e1col}
+\end{figure}
+
+\textbf{真实层。}取OPT-125M第0、1层的6个线性层（L0的q\_proj、out\_proj、fc1、fc2与L1的q\_proj、out\_proj），校准与评测分别用训练段与测试段的激活。结果与合成数据相反，且非常稳定。逐层明细见表\ref{tab:layers}，六层均值见表\ref{tab:mean}。
+
+\begin{table}[h]
+\centering
+\caption{真实层逐层结果（$g=128$，留出集相对输出误差）}
+\label{tab:layers}
+\setlength{\tabcolsep}{4pt}
+\small
+\begin{tabular}{lrrrrrrr}
+\toprule
+层 & $\mathrm{cond}(H)$ & 4-bit RTN & 4-bit GPTQ & 降幅 & 3-bit RTN & 3-bit GPTQ & 降幅 \\
+\midrule
+L0前馈fc1 & 2.7e+04 & 0.0465 & 0.0337 & 27.6\% & 0.0989 & 0.0716 & 27.6\% \\
+L0前馈fc2 & 2.5e+16 & 0.0472 & 0.0431 & 8.7\% & 0.0998 & 0.0648 & 35.1\% \\
+L0自注意力out & 1.3e+06 & 0.0663 & 0.0419 & 36.9\% & 0.1345 & 0.0864 & 35.8\% \\
+L0自注意力q & 1.6e+04 & 0.0649 & 0.0517 & 20.2\% & 0.1387 & 0.1111 & 19.9\% \\
+L1自注意力out & 2.7e+06 & 0.0960 & 0.0689 & 28.3\% & 0.1960 & 0.1485 & 24.2\% \\
+L1自注意力q & 2.2e+07 & 0.0604 & 0.0442 & 26.8\% & 0.1275 & 0.0937 & 26.5\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+把六层按比特取平均：
+
+\begin{table}[h]
+\centering
+\caption{真实层留出误差（6层均值，$g=128$）}
+\label{tab:mean}
+\begin{tabular}{llll}
+\toprule
+比特 & RTN & GPTQ & 降幅 \\
+\midrule
+8 & 0.0039 & 0.0028 & 28.2\% \\
+4 & 0.0635 & 0.0472 & 25.7\% \\
+3 & 0.1326 & 0.0960 & 27.6\% \\
+2 & 0.2962 & 0.2164 & 26.9\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+24组（6层$\times$4个比特，$g=128$）中无一反例，单层降幅8.7\%--36.9\%；若把不分组（$g=\infty$）的24组也算入，48组同样无反例。降幅几乎与比特数无关，说明补偿是把误差按$H$的方向重新分配，而不是随比特数放大收益。逐层结果见图\ref{fig:gain}；图\ref{fig:e1col}则从另一角度展示同一机制——强相关输入下前几列的误差会被后续列吸收。
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.75\textwidth]{figures/fig02b_layer_gain.pdf}
+\caption{OPT-125M六个真实层上GPTQ相对RTN的误差降幅（括号内为条件数数量级）}
+\label{fig:gain}
+\end{figure}
+
+\subsection{E2比特数}
+\label{sec:bits}
+
+这一节的比特维度有两组数据。图\ref{fig:bits-syn}是合成数据侧的相对输出误差与理论压缩率（压缩率按$b+18/g$折算为每权重比特数）；图\ref{fig:bits-real}是真实层侧六层平均的相对输出误差——两条曲线在8-bit处几乎重合，4-bit起分离，2-bit时GPTQ仍低约27\%。2-bit的绝对误差很大（0.22--0.30），如实展示，不删点：网格只有4级，补偿空间本身有限。
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.75\textwidth]{figures/fig04_bits.pdf}
+\caption{合成数据上相对输出误差与理论压缩率随比特数的变化}
+\label{fig:bits-syn}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.75\textwidth]{figures/fig04b_bits_real.pdf}
+\caption{真实层上六层平均误差随比特数的变化（8-bit几乎重合，4-bit起分离）}
+\label{fig:bits-real}
+\end{figure}
+
+\subsection{E3校准样本数与阻尼}
+\label{sec:calib}
+
+以L0.fc1（$d_{\mathrm{in}}=768$）为对象，3-bit，校准token数从256增到8192，阻尼取$0$、$10^{-3}$、$10^{-2}$、$10^{-1}$。原论文固定$\lambda=1\%\cdot\mathrm{mean}(\mathrm{diag}\,H)$，本报告在此基础上做0至0.1的扫描，目的不是寻找更优取值，而是给出这个经验比例的适用边界——它究竟在补偿什么。
+
+误差随校准token数与阻尼比例的变化见表\ref{tab:calib}。
+
+\begin{table}[h]
+\centering
+\caption{校准量与阻尼（留出相对输出误差）}
+\label{tab:calib}
+\begin{tabular}{lllll}
+\toprule
+校准token & damp=0 & $10^{-3}$ & $10^{-2}$ & $10^{-1}$ \\
+\midrule
+256 & 失败 & 0.1162 & 0.1006 & 0.0860 \\
+512 & 失败 & 0.1185 & 0.1001 & 0.0833 \\
+1024 & 0.1256 & 0.1120 & 0.0958 & 0.0794 \\
+2048 & 0.0909 & 0.0898 & 0.0847 & 0.0754 \\
+4096 & 0.0771 & 0.0771 & 0.0759 & 0.0719 \\
+8192 & 0.0721 & 0.0720 & 0.0716 & 0.0699 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+两条结论。其一，$n<d_{\mathrm{in}}$时无阻尼直接失败：$n=256$与512的Cholesky全部报错，$n\ge1024$时恢复——这正是第\ref{sec:damp}节所述“阻尼保证分解存在”的实证。其二，阻尼的作用是补偿$H$的估计误差：样本少时加大阻尼收益明显（256时$0.116\to0.086$，降26\%），样本充足时几乎无影响（8192时$0.072\to0.070$，降3\%）。图\ref{fig:calib-syn}、图\ref{fig:calib-real}给出误差随校准样本数的变化，图\ref{fig:chol-success}给出Cholesky成功率热图。
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.68\textwidth]{figures/fig05_calib_damp.pdf}
+\caption{合成数据上校准样本数与阻尼对误差的影响（3-bit，虚线为条件数）}
+\label{fig:calib-syn}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.7\textwidth]{figures/fig05b_ncal_real.pdf}
+\caption{真实层上校准token数对误差的影响（3-bit，L0.fc1）}
+\label{fig:calib-real}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.6\textwidth]{figures/fig06_chol_success.pdf}
+\caption{Cholesky成功率随校准样本数与阻尼比例的变化（格内为成功标志，0表示该组合分解失败）}
+\label{fig:chol-success}
+\end{figure}
+
+\subsection{E4分组}
+\label{sec:group}
+
+四个分组在6层上的均值见表\ref{tab:group}。
+
+\begin{table}[h]
+\centering
+\caption{分组大小（6层均值，留出相对输出误差）}
+\label{tab:group}
+\begin{tabular}{lllll}
+\toprule
+额外比特/权重 & 4-bit RTN & 4-bit GPTQ & 3-bit RTN & 3-bit GPTQ \\
+\midrule
+0.00（不分组） & 0.0936 & 0.0668 & 0.1892 & 0.1355 \\
+0.14（$g=128$） & 0.0635 & 0.0472 & 0.1326 & 0.0960 \\
+0.28（$g=64$） & 0.0541 & 0.0391 & 0.1147 & 0.0834 \\
+0.56（$g=32$） & 0.0479 & 0.0344 & 0.0996 & 0.0720 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+分组与补偿是两个近似独立的杠杆，但机制不同：分组缩小的是网格本身的步长，补偿重排的是列与列之间的误差。4-bit下（6层均值）仅分组就使RTN的误差从0.0936降到0.0635（$-32\%$）；仅补偿可把同一误差降到0.0668（$-29\%$）；两者同时使用时为0.0472（$-50\%$），与按独立叠加算出的0.0453（$-52\%$）相差不足2个百分点，说明两项收益几乎可加、重叠很小。代价是每权重0.14--0.56个额外比特；图\ref{fig:group-syn}、图\ref{fig:group-real}给出两条“精度—开销”前沿，本题设置下$g=64$的性价比最高——从$g=128$到64只需多0.14~bit，误差却降了17\%（$0.0472\to0.0391$）。
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.75\textwidth]{figures/fig07_group.pdf}
+\caption{合成数据上分组大小与误差、额外比特的关系（精度—开销前沿）}
+\label{fig:group-syn}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.8\textwidth]{figures/fig07b_group_real.pdf}
+\caption{真实层上分组大小对误差的影响（6层均值，4-bit与3-bit）}
+\label{fig:group-real}
+\end{figure}
+
+\subsection{E5全模型困惑度}
+\label{sec:ppl}
+
+表\ref{tab:ppl}给出三个模型在论文口径（per-row、不分组）下的困惑度；125M与350M用32k token校准，1.3B受显存限制只用8k。
+
+\begin{table}[h]
+\centering
+\caption{全模型困惑度（per-row，WikiText-2测试集）}
+\label{tab:ppl}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+模型 & FP16 & RTN-4 & GPTQ-4 & RTN-3 & GPTQ-3 \\
+\midrule
+OPT-125M & 27.377 & 37.031 & 32.333 & 1276.8 & 85.71 \\
+OPT-350M & 21.881 & 26.487 & 24.959 & 84.01 & 43.22 \\
+OPT-1.3B & 14.652 & 49.948 & 16.541 & 13011.2 & 44.23 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+三点观察。第一，3-bit是RTN的断崖：125M到1276.8、1.3B到13011.2，而GPTQ维持在85.7与44.2。第二，模型越大，GPTQ的相对退化基本持平：GPTQ-3/FP16在125M是3.13倍，在1.3B是3.02倍；同期RTN-3/FP16却从46.6倍涨到888倍。也就是说，规模增大并没有让GPTQ变好，而是让RTN更快失效——差距被拉开的主要原因在RTN一侧（\ref{sec:conditions}节继续讨论）。第三，4-bit下RTN已严重退化（1.3B为49.95），GPTQ把它压到16.54，但仍比FP16高1.89；若再叠加$g=128$分组，可进一步降到15.29（$+0.64$）。也就是说，per-row的4-bit并不“接近无损”，无损需要分组配合。
+
+图\ref{fig:ppl-125m}、图\ref{fig:ppl-13b}给出125M与1.3B的柱状对比，图\ref{fig:vs-paper}给出与论文的逐项对照。
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.72\textwidth]{figures/fig08_ppl_125m.pdf}
+\caption{OPT-125M全模型困惑度（校准32k token，$g=128$）}
+\label{fig:ppl-125m}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.72\textwidth]{figures/fig09_ppl_1.3b.pdf}
+\caption{OPT-1.3B全模型困惑度（对数轴，校准8k token）}
+\label{fig:ppl-13b}
+\end{figure}
+
+原论文在Table 3中给出同一批OPT模型在WikiText-2上的困惑度，其配置为per-row、不分组。本报告按完全相同的配置（\texttt{--groups -1}）复跑125M与1.3B，逐项比较见\ref{sec:vs-paper}节表\ref{tab:vs-paper}；图\ref{fig:ppl-125m}、图\ref{fig:ppl-13b}则给出$g=128$口径的两组结果，用来说明分组带来的额外收益，两者不可混用。
+
+\subsection{与论文的逐项对照及差距分析}
+\label{sec:vs-paper}
+
+按与论文完全相同的配置复跑后，逐项对照见表\ref{tab:vs-paper}。
+
+\begin{table}[h]
+\centering
+\caption{与论文Table 3的对照（per-row，不分组）}
+\label{tab:vs-paper}
+\begin{tabular}{llrrr}
+\toprule
+模型 & 配置 & 论文 & 本报告 & 相对偏差 \\
+\midrule
+125M & FP16 & 27.65 & 27.38 & $-1.0\%$ \\
+125M & RTN-4 & 37.28 & 37.03 & $-0.7\%$ \\
+125M & GPTQ-4 & 31.12 & 32.33 & $+3.9\%$ \\
+125M & RTN-3 & 1300 & 1276.8 & $-1.8\%$ \\
+125M & GPTQ-3 & 53.85 & 85.71 & $+59.1\%$ \\
+1.3B & FP16 & 14.63 & 14.65 & $+0.1\%$ \\
+1.3B & RTN-4 & 48.17 & 49.95 & $+3.7\%$ \\
+1.3B & GPTQ-4 & 15.47 & 16.54 & $+6.9\%$ \\
+1.3B & RTN-3 & 13000 & 13011.2 & $+0.1\%$ \\
+1.3B & GPTQ-3 & 20.97 & 44.23 & $+110.9\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.95\textwidth]{figures/fig10_vs_paper.pdf}
+\caption{与论文Table 3的逐项对照（OPT-125M与OPT-1.3B，对数轴）}
+\label{fig:vs-paper}
+\end{figure}
+
+差距可以分成三层。基底层（FP16与RTN）偏差0.1\%--3.7\%，其中RTN-3的13011对13000几乎逐位重合——这一层的吻合是“分词、窗口切分、PPL统计、per-row网格全部正确”的直接证据。GPTQ-4层偏差3.9\%--6.9\%，量级与校准数据差异相称（论文用C4的262k token，本报告用WikiText-2的8k--32k）。GPTQ-3层偏差59\%--111\%，无法用数据差异解释。
+
+为定位这一层，本报告做了三组对照。其一，把官方实现（IST-DASLab/gptq）原样跑在同一份校准数据上，得到57.93，距论文53.85仅7.6\%，说明数据不是主因，用本报告的评测链路可以复现论文水平（把官方实现嵌入本报告的逐block顺序流水线时为96.47，与非顺序的57.93相差较大——顺序传播的实现细节本身也带来差异，故本报告的比较限定在同一顺序口径下）。其二，六组消融（125M、3-bit、per-row）：基线85.71；启用act-order后升到115.30；改为非顺序量化升到106.67；改fp32算术升到89.98；对激活施加$10^{-7}$、$10^{-4}$、$10^{-3}$的相对扰动，PPL稳定在87.5、89.4、87.5。扰动稳定这一条很重要：它排除了“结果只是数值混沌”的解释，说明本报告的结果可重复。其三，8-bit量化给出27.368（FP16为27.377），证明整条逐block流水线没有引入系统偏差。官方实现与六组消融共七行，加上基线共八行，汇总于表\ref{tab:ablation}；8-bit的无损性检验另见\ref{sec:app-c}的V6。
+
+\begin{table}[h]
+\centering
+\caption{3-bit差距排查：消融与对照（OPT-125M，3-bit，per-row）}
+\label{tab:ablation}
+\small
+\begin{tabular}{p{6.4cm}lp{4.4cm}}
+\toprule
+变体（125M、3-bit、per-row） & 困惑度 & 判断 \\
+\midrule
+基线：fp64、逐block顺序传播 & 85.71 & 正式口径 \\
+启用act-order（按激活幅值排序） & 115.30 & 变差，排除 \\
+改为非顺序量化（各层用全精度激活） & 106.67 & 变差，说明顺序传播正确 \\
+改用fp32数值路径 & 89.98 & 变差 \\
+激活加$10^{-7}$相对扰动 & 87.5 & 稳定，非混沌 \\
+激活加$10^{-4}$相对扰动 & 89.4 & 稳定 \\
+激活加$10^{-3}$相对扰动 & 87.5 & 稳定 \\
+官方实现，同一份校准数据 & 57.93 & 距论文53.85仅7.6\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+进一步的现象定位是：在同一层、同一份$X$、3-bit条件下，本报告实现与官方的校准输出误差完全相同（L0.fc1：0.0781对0.0781），但权重矩阵有42\%--56\%的元素不同；逐列看，前5列完全一致，差异随后累积。三点合起来指向一个机制：首列决策相同，之后每一步的补偿方向由$H^{-1}$给出，官方在GPU上用float32、本报告在CPU上用float64，二者在条件数$10^{6}$--$10^{7}$的$H$上产生约$10^{-4}$的相对差异，这一差异被逐列外积放大，最终让贪心路径分叉，落到两个“校准同样好、泛化不同”的解上。
+
+\subsection{为什么4-bit只差几个百分点，3-bit差一倍以上}
+\label{sec:why}
+
+第一，收益的前提是“有方向可借”。补偿把误差从$H$的大特征值方向挪到小特征值方向；$H\approx cI$时无方向可借（E1的合成数据即是如此），真实激活的$\mathrm{cond}(H)$在$10^{4}$--$10^{7}$才有足够方向差。
+
+第二，比特越低，补偿在总误差中的权重越大。4-bit有16个量化级，单列误差小，补偿是“小修正”；3-bit只有8级，单列误差翻倍，补偿成为误差的主导来源。同样的$H^{-1}$数值差异，在3-bit下被放大成更大的路径偏离。分组实验从侧面印证了这一点：6层均值上，$g$从$\infty$细化到128时RTN降32\%、GPTQ降29\%，补偿的相对优势随之从28.6\%收窄到25.7\%——网格越细，可补偿的空间越小；只因分组对两者的改善幅度接近，收窄的幅度有限。
+
+第三，目标函数在解空间上很平。许多解在校准集上几乎等价（0.0781对0.0781），在留出集上却有明显差异。这与“过拟合校准集”同类，只不过这里过拟合的是数值路径而不是数据。

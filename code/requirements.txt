@@ -1,0 +1,14 @@
+# GPTQ reproduction · runtime dependencies (tested versions)
+# Environment: Windows 11 + Python 3.9.25
+numpy==1.24.4
+scipy==1.11.4
+matplotlib==3.7.5
+torch==2.0.1+cu118        # 仅 E5 真实模型前向用；纯 numpy 部分不依赖 GPU
+transformers==4.44.2
+huggingface_hub==0.24.6
+pyarrow==21.0.0           # 读取 WikiText-2 parquet
+
+# 安装（国内镜像）：
+#   pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+# 下载模型/数据前需设置：
+#   set HF_ENDPOINT=https://hf-mirror.com

@@ -1,0 +1,165 @@
+% !TEX program = xelatex
+% 技术报告：GPTQ 后训练量化的矩阵推导与可复现实现
+% 编译：xelatex main.tex（两遍，解决目录与交叉引用）
+% 图片源文件为 figures/*.svg（由 code/src/plots.py 直接输出），
+% 因 MiKTeX 环境无 Inkscape/rsvg-convert，编译时插入同源生成的 PDF 矢量图；
+% 若本地装有 Inkscape，可改用 \includesvg{figures/xxx.svg}（需 \usepackage{svg}）。
+\documentclass[UTF8,a4paper,12pt]{ctexart}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage[ruled]{algorithm2e}
+\usepackage{grffile}
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{wrapfig}
+\usepackage{rotating}
+\usepackage{amsmath}
+\usepackage{amsthm}
+\usepackage{amssymb}
+\usepackage{textcomp}
+\usepackage{capt-of}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue]{hyperref}
+\usepackage{fullpage}
+\usepackage{listings}
+\usepackage{geometry}
+\usepackage[scaled=0.85]{FiraMono}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{chngcntr}
+\usepackage{tocloft}
+\usepackage{needspace}
+\newcommand{\upcite}[1]{\textsuperscript{\cite{#1}}}
+\setlength{\cftbeforesecskip}{2pt}
+\setlength{\cftbeforesubsecskip}{0pt}
+\renewcommand{\cftsecaftersnum}{}
+% 目录标题居中
+\renewcommand{\cfttoctitlefont}{\hfill\Large\bfseries}
+\renewcommand{\cftaftertoctitle}{\hfill}
+\definecolor{keywords}{RGB}{255,0,90}
+\definecolor{comments}{RGB}{60,179,113}
+
+\renewcommand{\algorithmcfname}{算法}
+\SetKwInOut{KwIn}{输入}
+\SetKwInOut{KwOut}{输出}
+
+\lstset{language=Python, basicstyle=\ttfamily, keywordstyle=\bfseries,keywordstyle=\color{keywords}, commentstyle=\color{comments}}
+
+\geometry{papersize={21cm,29.7cm}}
+\geometry{left=2.5cm, right=2.5cm, top=2.5cm, bottom=2.5cm}
+
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\rhead{GPTQ 复现技术报告}
+\lhead{Technical Report}
+\cfoot{\thepage}
+% plain 样式（题名页、目录页）同样带页眉页脚
+\fancypagestyle{plain}{%
+  \fancyhf{}%
+  \lhead{Technical Report}%
+  \rhead{GPTQ 复现技术报告}%
+  \cfoot{\thepage}%
+  \renewcommand{\headrulewidth}{0.4pt}%
+}
+\setlength{\headheight}{12pt}
+\setlength{\headsep}{12pt}
+
+% 图、表、公式按章编号，且用短横线连接，与正文表述（图6-1、(4-10)）一致
+\counterwithin{figure}{section}
+\counterwithin{table}{section}
+\counterwithin{equation}{section}
+\renewcommand{\thefigure}{\thesection-\arabic{figure}}
+\renewcommand{\thetable}{\thesection-\arabic{table}}
+\renewcommand{\theequation}{\thesection-\arabic{equation}}
+
+\newtheorem{proposition}{命题}
+
+% 目录只列一级标题
+\setcounter{tocdepth}{1}
+% 目录只剩一级标题，故恢复其页码与点线（否则目录无页码可用）
+% \renewcommand{\cftsecfillnum}[1]{}
+
+\date{}
+\title{\textbf{技术报告：GPTQ 后训练量化的矩阵推导与可复现实现}}
+\hypersetup{
+ pdfauthor={},
+ pdftitle={技术报告：GPTQ 后训练量化的矩阵推导与可复现实现},
+ pdfsubject={Post-Training Quantization},
+ pdfkeywords={GPTQ, quantization, Cholesky, Hessian, reproduction},
+ pdfcreator={xelatex},
+ pdflang={Chinese}}
+
+\begin{document}
+
+\begin{center}
+	\vspace*{1.6cm}
+	{\fontsize{32pt}{38pt}\selectfont\bfseries 技术报告}\\[6pt]
+	{\normalsize\color[HTML]{6B7785} Technical Report · Reproduction Study}
+\end{center}
+
+\vspace*{2.6cm}
+\begin{center}
+	{\LARGE\bfseries GPTQ 后训练量化的矩阵推导与可复现实现}\\[16pt]
+	{\normalsize 从约束二次型到 Cholesky 行复用：完整推导、NumPy 独立实现、OPT 系列实测}
+\end{center}
+
+\vspace*{2.4cm}
+\begin{center}
+{\small
+\begin{tabular}{r@{\hspace{1.2em}}l}
+\textbf{原始论文} & Frantar, Ashkboos, Hoefler, Alistarh (2023) \\
+ & GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers \\
+ & ICLR 2023 · arXiv:2210.17323v2 \\
+ & \url{https://arxiv.org/abs/2210.17323} \\
+\textbf{复现规模} & OPT-125M / 350M / 1.3B 全模型困惑度；OPT-125M 六个真实层的输出误差 \\
+\textbf{实现方式} & NumPy 独立实现，量化核心不依赖深度学习框架 \\
+\textbf{验证方式} & 9 项性质测试、穷举最优对照、两套实现互证、官方实现同数据对照 \\
+\end{tabular}
+}
+\end{center}
+
+\vspace*{1.4cm}
+\begin{center}
+{\footnotesize 代码与数据：\texttt{code/}；\quad 报告源码：\texttt{report\_src/}；\quad 编译产物：\texttt{report/GPTQ\_technical\_report.pdf}}
+\end{center}
+
+\newpage
+\thispagestyle{fancy}
+
+\section*{摘要}
+\addcontentsline{toc}{section}{摘要}
+
+本报告复现并核验Frantar等人发表于ICLR 2023的GPTQ（arXiv:2210.17323）。大型Transformer的参数集中在堆叠的线性层权重矩阵上，FP16存储下十亿级模型即需数GB显存，而自回归生成受显存带宽约束，把权重压到低比特因此成为降低推理成本的主要手段。后训练量化无需重训，但逐元素舍入忽略输入分布，误差会在层输出上累积。GPTQ以层输出重构为目标：用少量校准输入构造Gram矩阵，逐列量化，并按二阶信息把误差补偿到尚未量化的列，再借惰性分块与Cholesky分解扩展到超大模型。本报告完整推导了从约束二次型到补偿闭式解、再到Cholesky行复用的链条，用NumPy独立实现该算法，并以九项性质测试、穷举最优解与逐block复算验证正确性；实验覆盖合成数据、OPT-125M的六个真实层与125M/350M/1.3B三个完整模型。在真实激活上，同比特下GPTQ的层输出误差比逐元素舍入低9\%--37\%（g=128的24组无反例）；3-bit全模型上，逐元素舍入的困惑度崩溃到1276.8（125M）与13011.2（1.3B），GPTQ维持在85.7与44.2。与论文Table 3对照，FP16与RTN基线的偏差在0.1\%--3.7\%内，但GPTQ在3-bit上仍高59\%--111\%；在同一数据上运行官方实现后确认，差距源于补偿序列对浮点路径的敏感性，而非公式或数据错误——这一负面结果本身构成对低位宽量化数值稳定性的观察。
+
+\noindent\textbf{关键词：}后训练量化；Gram矩阵；Hessian近似；Cholesky分解；误差补偿；低比特量化
+
+\newpage
+\tableofcontents
+\thispagestyle{fancy}
+\newpage
+
+\input{sections/sec1}
+\input{sections/sec2}
+\input{sections/sec3}
+\input{sections/sec4}
+\input{sections/sec5}
+\input{sections/sec6}
+\input{sections/sec7}
+\input{sections/sec8}
+
+\appendix
+\ctexset{section/number=\appendixname\Alph{section},section/name={,}}
+\renewcommand{\thesection}{\appendixname\Alph{section}}
+\renewcommand{\thesubsection}{\Alph{section}.\arabic{subsection}}
+\renewcommand{\thefigure}{\Alph{section}-\arabic{figure}}
+\renewcommand{\thetable}{\Alph{section}-\arabic{table}}
+\renewcommand{\theequation}{\Alph{section}-\arabic{equation}}
+
+\input{sections/appA}
+\input{sections/appB}
+\input{sections/appC}
+\input{sections/appD}
+
+\input{sections/refs}
+
+\end{document}

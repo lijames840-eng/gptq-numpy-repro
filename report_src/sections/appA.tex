@@ -1,0 +1,80 @@
+\section{补充推导与实现注记}
+\label{sec:app-a}
+
+本附录给出正文省略的分块推导与等价性证明，并记录实现阶段容易出错的下标与系数约定，供复现代码对照。
+
+\subsection{补偿式的另一种推导形式}
+\label{sec:app-a1}
+
+\textbf{【命题】}设$H\in\mathbb{R}^{d\times d}$对称正定，已量化坐标集为$\{q\}$，自由坐标集$F=\{0,\dots,d-1\}\setminus\{q\}$。按此划分将$H$分块为
+\begin{equation*}
+H=\begin{bmatrix}H_{qq} & H_{qF}\\ H_{Fq} & H_{FF}\end{bmatrix},
+\end{equation*}
+在约束$e_q=\delta$下极小化$\frac{1}{2}e^{\top}He$，则自由分量满足
+\begin{equation*}
+e_F=-H_{FF}^{-1}H_{Fq}\,\delta,
+\end{equation*}
+且与下式等价：
+\begin{equation*}
+e_F=\delta\cdot\frac{(H^{-1})_{Fq}}{(H^{-1})_{qq}}.
+\end{equation*}
+
+\textbf{【证明】}由拉格朗日乘子法，约束$e_q=\delta$下的最优解满足$He+\mu\mathbf{1}_q=0$，其中$\mathbf{1}_q$为第$q$个标准基向量。于是$e=-\mu H^{-1}\mathbf{1}_q$，取自由分量得$e_F=-\mu(H^{-1})_{F,q}$；由约束$e_q=-\mu(H^{-1})_{qq}=\delta$解得$\mu=-\delta/(H^{-1})_{qq}$，故
+\begin{equation*}
+e_F=\delta\frac{(H^{-1})_{Fq}}{(H^{-1})_{qq}}.
+\end{equation*}
+另一方面，直接在自由分量上极小化，令$\partial(\frac{1}{2}e^{\top}He)/\partial e_F=0$，即$H_{FF}e_F+H_{Fq}\delta=0$，得$e_F=-H_{FF}^{-1}H_{Fq}\delta$。两式相等可由分块逆公式验证：
+\begin{equation*}
+(H^{-1})_{FF}=(H_{FF}-H_{Fq}H_{qq}^{-1}H_{qF})^{-1},\qquad (H^{-1})_{Fq}=-(H^{-1})_{FF}H_{Fq}H_{qq}^{-1}.
+\end{equation*}
+将其代入$e_F=\delta(H^{-1})_{Fq}/(H^{-1})_{qq}$，并注意$(H^{-1})_{qq}=(H_{qq}-H_{qF}H_{FF}^{-1}H_{Fq})^{-1}$，即得$e_F=-H_{FF}^{-1}H_{Fq}\delta$。\hfill$\blacksquare$
+
+\textbf{【注】}该式与\ref{sec:single}节由拉格朗日乘子法得到的补偿式完全一致，二者仅差一次分块求逆的代数变形。原论文在方法部分只给出结论式的列更新规则，未附推导；本报告补出两种形式，用于交叉验证符号约定（特别是$e$与$\Delta w$方向相反）以及分母的取法。
+
+\subsection{Cholesky行与逐次降级的等价性}
+\label{sec:app-a2}
+
+\textbf{【命题】}设$H$对称正定，$H^{-1}=U^{\top}U$，$U$为上三角矩阵。记$H_F$为消去前$q$个方向后的降级矩阵（即$(H^{-1})_{FF}$的逆，等价于$H_{FF}$的Schur补），则
+\begin{equation*}
+(H_F^{-1})_{qq}=U_{qq}^{2},\qquad (H_F^{-1})_{q,F}=U_{qq}\,U_{q,F}.
+\end{equation*}
+
+\textbf{【证明】}按同一划分将$U$分块：
+\begin{equation*}
+U=\begin{bmatrix}U_{11} & U_{12}\\ 0 & U_{22}\end{bmatrix},
+\end{equation*}
+其中$U_{11}\in\mathbb{R}^{q\times q}$，$U_{22}$对应自由集$F$，二者均为上三角。由$H^{-1}=U^{\top}U$得四个块依次为$U_{11}^{\top}U_{11}$、$U_{11}^{\top}U_{12}$、$U_{12}^{\top}U_{11}$与$U_{12}^{\top}U_{12}+U_{22}^{\top}U_{22}$。由分块求逆恒等式
+\begin{equation*}
+(H_{FF})^{-1}=(H^{-1})_{FF}-(H^{-1})_{Fq}(H^{-1})_{qq}^{-1}(H^{-1})_{qF},
+\end{equation*}
+代入上式得
+\begin{equation*}
+(H_{FF})^{-1}=(U_{12}^{\top}U_{12}+U_{22}^{\top}U_{22})-U_{12}^{\top}U_{11}(U_{11}^{\top}U_{11})^{-1}U_{11}^{\top}U_{12}=U_{22}^{\top}U_{22}.
+\end{equation*}
+记$A=U_{22}$，则$H_F^{-1}=A^{\top}A$，且$A$为上三角。上三角矩阵的第一列仅$A_{00}$非零，故$A^{\top}A$的第一行为$A_{00}\cdot A_{0,:}$、首元为$A_{00}^{2}$；而$A_{00}=U_{qq}$，命题得证。\hfill$\blacksquare$
+
+\textbf{【注】}该命题解释了\ref{sec:chol}节的关键差别：原始$H^{-1}$的第$q$行等于$\sum_{k\le q}U_{kq}U_{k,:}$，是若干行的叠加；只有先消去前$q$个方向，叠加才退化为单项$(H_F^{-1})_{q,:}=U_{qq}U_{q,:}$。因此实现中第$q$步应取$U$的第$q$行并除以$U_{qq}$，而非直接读取原始$H^{-1}$的对应行。
+
+\subsection{分块更新的等价性论证}
+\label{sec:app-a3}
+
+\textbf{【命题】}设块宽为$B$。块内逐列量化、仅更新块内剩余列，块末以一次矩阵乘将累计误差传播至块外；该执行方式与“每列量化后立即更新全部剩余列”的方式，对每一列的量化决策及最终量化权重均相同。
+
+\textbf{【证明】}第$j$列的量化决策只依赖该列当前值，而该值仅由编号小于$j$的列的更新决定；块内编号大于$j$的列的更新不参与第$j$列的决策。因此将块外更新推迟至块末，不改变块内任一列的决策，也不改变块内剩余列在块末时的累计修正量。块末矩阵乘与逐列外积之和在代数上恒等（矩阵乘即外积之和的分块写法），故最终权重逐元素相同。\hfill$\blacksquare$
+
+\textbf{【注】}该等价性为纯代数结论，不含近似。在T8测试算例上，块宽$B=8$与不分块两种执行方式的输出结果数值差异为0.0。
+
+\subsection{实现易错下标与系数约定}
+\label{sec:app-a4}
+
+以下条目为工程复现备注，不属于数学定理，列出实现阶段最容易出错的下标、维度与系数约定。
+
+(i) \textbf{维度约定。}校准输入$X\in\mathbb{R}^{d_{\mathrm{in}}\times n}$，权重$W\in\mathbb{R}^{d_{\mathrm{out}}\times d_{\mathrm{in}}}$，层输出$Y=WX\in\mathbb{R}^{d_{\mathrm{out}}\times n}$；Gram矩阵$H=2XX^{\top}\in\mathbb{R}^{d_{\mathrm{in}}\times d_{\mathrm{in}}}$，其下标对应输入维度而非输出维度。转置写错一位会使全部列索引错位。
+
+(ii) \textbf{系数约定。}$H$的系数为2，由$f(\hat W)=\|WX-\hat WX\|_F^{2}$的二阶导给出。若写成$H=XX^{\top}$，按比例设定的阻尼$\lambda=\lambda_0\cdot\mathrm{mean}(\mathrm{diag}\,H)$不受影响，但若以固定常数指定$\lambda$，其相对强度会偏差一倍。
+
+(iii) \textbf{逆矩阵下标。}$(H^{-1})_{qq}$、$(H^{-1})_{FF}$指原始逆矩阵的元素；$(H_F^{-1})_{qq}$指消去前$q$个方向后的降级矩阵元素。二者在$q=0$时相同，$q\ge1$时不同，混用会使补偿量整体偏大或偏小。
+
+(iv) \textbf{除法因子。}实现中第$q$步除以$U_{qq}$，而非$(H_F^{-1})_{qq}=U_{qq}^{2}$；分子$(H_F^{-1})_{q,F}=U_{qq}U_{q,F}$同样含一个$U_{qq}$因子，二者恰好约去。
+
+(v) \textbf{阻尼位置。}阻尼须在构造$H$之后、分解之前施加，且$\lambda$按当前层$\mathrm{diag}(H)$的均值取比例；若按全局常数施加，不同层的相对阻尼强度不一致。

@@ -1,0 +1,154 @@
+\section{Python实现与可复现设计}
+\label{sec:impl}
+
+\subsection{代码组织}
+\label{sec:code-org}
+
+实现按“量化器—二阶矩阵—核心循环—基线—数据—指标—出图”拆分，每个模块只做一件事：
+
+\begin{verbatim}
+code/
+  README.md             运行说明
+  requirements.txt      依赖与版本
+  src/
+    quantizer.py        对称/非对称、per-row/per-group 均匀量化
+    hessian.py          H=2XX^T、阻尼、Cholesky、条件数
+    gptq_core.py        逐列 GPTQ、分块补偿、日志
+                        （chol / downdate / rtn 三种模式）
+    baselines.py        RTN 与无补偿逐列基线
+    synthetic_data.py   可控相关结构的 W/X 生成
+    model_utils.py      模型加载、激活采集、困惑度评测
+    metrics.py          输出误差、权重误差、压缩率、网格合法性
+    plots.py            统一出图样式（PDF / SVG 矢量）
+  tests/run_tests.py    T1-T9 性质测试
+  scripts/              前置检查、语料准备、层基准、官方对照等
+  run_synthetic.py      E1-E4 合成实验
+  run_layers.py         E1b-E4 真实层实验
+  run_opt.py            E5 全模型实验（逐 block 量化）
+\end{verbatim}
+
+核心实现有两种模式：\texttt{mode="chol"}为正式口径，\texttt{mode="downdate"}为逐次秩一降级的教科书版本，仅用于互证；\texttt{mode="rtn"}用于基线。三者共用同一个量化器与网格，保证比较在同一条件下进行。
+
+\subsection{关键函数与不变量}
+\label{sec:functions}
+
+核心接口、输入输出与它们必须满足的不变量见表\ref{tab:functions}。
+
+\begin{table}[h]
+\centering
+\caption{关键函数}
+\label{tab:functions}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lp{3.1cm}p{2.3cm}p{4.3cm}}
+\toprule
+函数 & 输入 & 输出 & 必须成立的性质 \\
+\midrule
+\texttt{uniform\_quantize} & $W$, $b$, $g$ & $\hat W$ & 取值只落在网格上 \\
+\texttt{make\_grid} & $W$, $b$, $g$ & $s$, $z$ & 区间含0，全零行取$[-1,1]$ \\
+\texttt{build\_hessian} & $X$ & $H=2XX^{\top}$ & 对称、半正定、$\mathrm{rank}\le\min(d_{\mathrm{in}},n)$ \\
+\texttt{damp\_hessian} & $H$, $\lambda_0$ & $H_d$, $\lambda$ & 正定，$\lambda=0$时可能奇异 \\
+\texttt{cholesky\_upper\_inverse} & $H_d$ & $U$ & $H_d^{-1}=U^{\top}U$，$U$上三角 \\
+\texttt{gptq\_layer} & $W$, $X$, $b$, $g$, $B$, $\lambda_0$ & $\hat W$ & 尺寸正确、误差可统计、可复现 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{测试设计}
+\label{sec:tests}
+
+九项测试覆盖网格合法性、矩阵性质、补偿正确性与两条代码路径的等价性，见表\ref{tab:tests}。需要说明T7的适用范围：它的20组是强相关输入且$n>d_{\mathrm{in}}$，与\ref{sec:e1}合成数据（各向同性、$n<d_{\mathrm{in}}$）上的反例并不矛盾。
+
+\begin{table}[h]
+\centering
+\caption{性质测试（9项，全部通过）}
+\label{tab:tests}
+\small
+\begin{tabular}{lll}
+\toprule
+编号 & 检验内容 & 结果 \\
+\midrule
+T1 & 反量化值落在网格上 & 8/4/3/2 bit、分组与不分组，残差$<3\times10^{-13}$ \\
+T2 & 舍入误差$\le0.5$个量化步长 & 0.4994 \\
+T3 & $H$对称、半正定、$\mathrm{rank}\le\min$ & 非对称度0，PSD \\
+T4 & 阻尼后正定且$H^{-1}=U^{\top}U$ & 三组规模，重构误差$\le3\times10^{-15}$ \\
+T5 & 单坐标补偿闭式解（$2\times2$手算） & $(-0.3000,+0.1500)$与解析值一致 \\
+T6 & Cholesky分块版$==$秩一降级版 & 6组配置，最大差0.0 \\
+T7 & 同bit下GPTQ$\le$RTN & 20组无反例 \\
+T8 & 分块（$B=8$）$==$不分块 & 最大差0.0 \\
+T9 & act-order分支可运行 & 误差同量级 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+其中T6与T8是“证明实现不是看起来像GPTQ”的关键：它们检验的是两条不同代码路径是否给出同一个结果。T6还直接抓出了实现初期的一个理解错误（第\ref{sec:chol}节），可以说是整套测试里最有价值的一条。
+
+另有三项外部校验：一是用逐次秩一降级模式（\texttt{mode="downdate"}）作慢速参考实现，与正式实现逐元素差0.0；二是用4维2-bit的穷举最优解作判据，多个随机种子下实现的输出误差与穷举最优之比为1.00--1.05$\times$（2-bit网格极粗，补偿空间有限，不追求逐点命中）；三是与原论文作者开源的实现逐层对拍（第\ref{sec:vs-paper}节），在同一层、同一份校准输入下比较校准误差与权重矩阵。第三项本意是追平数值，最终却成了最有信息量的一次核验：它证明两条实现路径的目标值相同、解不同，从而把第\ref{sec:vs-paper}节的数值差距定位到浮点路径，而不是公式或数据。
+
+\subsection{环境与复现}
+\label{sec:env}
+
+实测环境与版本见表\ref{tab:env}。
+
+\begin{table}[h]
+\centering
+\caption{运行环境}
+\label{tab:env}
+\begin{tabular}{ll}
+\toprule
+项目 & 版本/型号 \\
+\midrule
+操作系统 & Windows 11（26100） \\
+Python & 3.9.25（conda环境wtpse） \\
+NumPy / SciPy / Matplotlib & 1.24.4 / 1.11.4 / 3.7.5 \\
+PyTorch & 2.0.1+cu118 \\
+CPU / GPU & i9-12900H / RTX 3060 Laptop 6 GB \\
+随机种子 & 合成实验0--4；真实模型不涉及随机采样 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+模型与语料经hf-mirror获取：OPT-125M、OPT-350M、OPT-1.3B与WikiText-2。校准与评测的文本互不重叠（训练段vs测试段）。所有实验图由\texttt{plots.save()}输出PDF与SVG矢量文件，函数内部强制校验后缀，从机制上防止误存位图。
+
+与原论文的硬件差距必须写清：论文的量化实验在单张A100-80G上完成，报告OPT-175B约4 GPU小时；本报告的实验机为RTX 3060 Laptop（6 GB显存）与16 GB主机内存，因此规模只能到1.3B，且1.3B必须逐block量化、逐样本前向。这一差距不是工程疏忽，而是\ref{sec:boundary}节所述项目边界的成因；它决定了本报告与论文的比较只能限定在“同规模、同口径”的范围内（\ref{sec:vs-paper}节）。
+
+整模型的量化并不是把算法\ref{alg:gptq}简单地重复$L$次，中间还有激活缓存与传播的处理。原论文对此有明确说明：一次只把一个Transformer block（含6个线性层）载入显存，累积该block内各层的layer-Hessian后逐层量化，再把这一block的输入送过已经量化好的block，用它的输出作为下一个block的输入。这样，后续层构造$H$时用的不是全精度模型的激活，而是已经部分量化的模型的真实输入。流程见算法\ref{alg:block}。
+
+\begin{algorithm}[h]
+\caption{整模型逐block量化}
+\label{alg:block}
+\KwIn{模型$M$（$L$个block），校准序列$C$，比特数$b$，分组$g$，块宽$B$}
+\KwOut{量化后的模型$M_q$}
+$X\leftarrow$用$C$在$M$上前向一次，缓存第1个block的输入\;
+\For{$\ell\leftarrow1$ \KwTo $L$}{
+  把block$\ell$（6个线性层）载入显存，$H_\ell\leftarrow0$\;
+  \For{每个样本$x\in X$}{
+    对block内每个线性层$\ell$：$H_\ell\leftarrow H_\ell+2x_\ell x_\ell^{\top}$\;
+  }
+  \For{block内每个线性层$\ell$}{
+    按算法\ref{alg:gptq}量化$W_\ell$（用该层的$H_\ell$）\;
+  }
+  $X\leftarrow$已量化的block$\ell$对$X$的前向输出\;
+}
+\Return{量化后的模型}
+\end{algorithm}
+
+最后一步是这一流程的关键：下一个block看到的输入来自已量化的前一个block，而不是全精度模型的对应层。论文指出这会带来明显的精度改善，额外开销可以忽略——因为量化误差会沿网络传播，用真实输入构造$H$比用全精度输入更贴近推理时的分布。本报告的实现也照此组织（\texttt{run\_opt.py}），并把逐block复算与原模型原生前向做了对比，最大差为$0.00\times10^{0}$（\ref{sec:app-c}的V5），说明激活缓存与传播链路本身不引入偏差，量化带来的差异完全来自权重替换。
+
+\subsection{与官方实现的边界}
+\label{sec:official}
+
+官方仓库（\url{https://github.com/IST-DASLab/gptq}，取自main分支的\texttt{gptq.py}、\texttt{quant.py}、\texttt{opt.py}三个文件）仅用于第\ref{sec:vs-paper}节的对照实验，代码原样存放于\path{code/third_party/gptq_official/}，并在 README 中注明来源与用途。本报告的正式结果全部由自研实现产出，官方实现的结果只出现在表\ref{tab:ablation}的对照行中。凡是借鉴的实现技巧（如用Cholesky因子替代逐次降级），均在\ref{sec:app-c}中说明其出处与验证方式。
+
+\subsection{三个性能问题与处理}
+\label{sec:perf}
+
+实现过程中遇到三个与矩阵计算直接相关的性能陷阱，记录下来对复现同类工作有参考价值。
+
+第一，日志里“顺手”计算的条件数几乎拖垮了整条流水线。最初在每个层量化后都记录$\mathrm{cond}(H)$，而它内部做的是$8192\times8192$的SVD；对OPT-1.3B的fc2，单次就要108秒，24层累计超过40分钟。改为仅在维度不超过1024且确有需要时计算，单层耗时从129秒降到22.7秒。
+
+第二，按列更新与C序数组的存储方向相反。$W_{:,j}$是不连续的内存块，外积更新退化为跨步访问，BLAS走不到快路径。把工作矩阵改成转置布局$(d_{\mathrm{in}},d_{\mathrm{out}})$，使“列”变成连续的行，同样的算术量耗时下降约一个数量级。
+
+第三，大维度分解应交给GPU。$d_{\mathrm{in}}\ge1024$时，Cholesky与求逆改用cuSOLVER（\texttt{torch.cholesky\_inverse}），8192维的分解从数十秒降到数秒；小于该阈值时留在NumPy，避免来回拷贝的开销超过收益。
+
+三者叠加的效果是：OPT-1.3B单配置的量化时间从“一小时不收敛”降到约18分钟，这也是第6章能把五个配置跑完的前提。

@@ -1,0 +1,82 @@
+\needspace{26\baselineskip}
+\section{AI 辅助工具与核验记录}
+\label{sec:app-b}
+
+\subsection{工具、版本与访问方式}
+\label{sec:app-b0}
+
+本附录先给出所用工具与模型的版本与访问方式，再按时间记录每次交互的用途、要点与实际处理，最后摘录若干代表性交互。所有记录均据会话整理，非逐字稿；凡 AI 输出均经公式核对、数值复算或程序测试后才被采纳。
+
+\begin{center}
+\captionof{table}{AI 工具、模型版本与访问方式}
+\label{tab:ai-tools}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{3.0cm}}
+\toprule
+工具 / 模型 & 版本 & 访问方式与网址 & 用途 \\
+\midrule
+WorkBuddy（腾讯） & 5.11.3\newline build ecace0f7 & 桌面客户端\newline \url{https://www.workbuddy.cn} & 文本整理、推导校对、代码调试、绘图脚本 \\
+DeepSeek-V4.1-Flash & 模型id \texttt{deepseek-flash}\newline 上下文100万token & 经客户端调用官方API\newline \url{https://api.deepseek.com} & 实际推理模型，推理强度设为high \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{使用记录}
+\label{sec:app-b1}
+
+按时间顺序记录AI工具的使用与人工处理，见表\ref{tab:ai-log}。
+
+{\small
+\begin{longtable}{lp{2.3cm}p{5.3cm}p{4.6cm}}
+\caption{AI使用记录（节选）}
+\label{tab:ai-log}\\
+\toprule
+日期 & 用途 & 要点 & 人工处理 \\
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l}{\footnotesize 续表B-2}\\
+\toprule
+日期 & 用途 & 要点 & 人工处理 \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+11-10 & 选题与文献筛选 & 比较10篇候选的矩阵内容与复现难度 & 选定GPTQ，并把规模限定为单层与125M--1.3B \\
+11-11 & 题录核验 & 核对论文题名与出处：ICLR 2023与arXiv v2题名一致，均为GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers & 改为双条题录（会议版与arXiv版各一条） \\
+11-11 & 公式核对 & 论文用$H=2XX^{\top}+\lambda I$，初稿写$XX^{\top}$ & 全文改为含系数2，并补推导 \\
+11-12 & 工作量评估 & 依本机6~GB显存与论文A100用时判定全量不可行 & 限定复现规模，写入"复现边界" \\
+11-16 & 实验协议纠错 & 指出“校准集自评”与“$g=128$与per-row混用”两处口径错误 & 改为留出集与per-row，重跑 \\
+11-16 & 官方代码对照 & 取回官方实现，在同一数据上跑出57.93 & 仅作对照，正式结果仍用自研实现 \\
+11-17 & 补图与原文关联 & 生成流程图脚本，新增\ref{sec:intro-paper}论文概览并在各章补与原文的对应表述 & 逐条核对引用是否确属论文内容；无把握的小节编号一律改用“方法部分/实验部分”表述 \\
+11-19 & 推导校对 & 指出\ref{sec:chol}把$(H_F^{-1})_{qq}$写成$U_{qq}^{-2}$、补偿向量的归一化错位 & 数值验证后改为$(H_F^{-1})_{qq}=U_{qq}^{2}$，并补写\ref{sec:app-a2}的证明 \\
+11-20 & 版式与公式版式 & 统一标题层级、图题位置与公式排版 & 公式改为可编辑的排版对象而非文本拼写，逐页核对行距 \\
+11-23 & 全文自审 & 指出\ref{sec:single}算例0.18应为0.74、\ref{sec:group}混用4层与6层数据 & 补跑6层分组实验（含RTN基线），重写\ref{sec:group}与\ref{sec:why}，更新表\ref{tab:group} \\
+11-26 & 图表与附录 & 指出图内标题与长轴说明冗余、附录样例偏工具性 & 删去图内重复标题与长轴说明；代表性交互改为四个技术环节，突出作者核验 \\
+\end{longtable}
+}
+
+\needspace{20\baselineskip}
+\subsection{代表性交互}
+\label{sec:app-b2}
+
+表\ref{tab:ai-cases}摘录四个技术环节：作者提出具体问题、AI给出草稿、作者复算或实验后修正。记录的重点是最后一列——哪些结论被采纳、哪些被推翻。
+
+\begin{center}
+\captionof{table}{四个技术环节的协作记录（提示词据会话整理，非逐字稿）}
+\label{tab:ai-cases}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{p{4.3cm}p{4.4cm}p{5.0cm}}
+\toprule
+研究问题与提示词 & AI回复要点 & 作者核验与处理 \\
+\midrule
+用拉格朗日乘子推导单坐标补偿，写清$e$与$\Delta w$的方向关系，附一个$2\times2$手算算例。 & 给出$L=\frac{1}{2}e^{\top}He+\mu(e_q-\delta)$，得$\Delta w=-\delta(H^{-1})_{:,q}/(H^{-1})_{qq}$；算例$\Delta w=(-0.3,+0.15)$。 & 手算复核发现回复把二次型代价写成0.18（只取了$H_{00}e_0^{2}$一项），改为0.74后才与0.135可比；算例并入T5断言，符号方向经测试固定。 \\
+证明逐次降级后$H_F^{-1}$的第$q$行等于$U$的第$q$行除以$U_{qq}$（$H^{-1}=U^{\top}U$），并说明$q\ge1$时为何不能直接读原$H^{-1}$。 & 用分块Cholesky与Schur补给出$(H_F^{-1})_{qq}=U_{qq}^{2}$、$(H_F^{-1})_{q,F}=U_{qq}U_{q,F}$。 & 用NumPy对$d=4$、6数值验证（残差$\sim10^{-16}$）；按“读原$H^{-1}$尾部块”实现时误差显著偏高，改按$U$的行实现后与逐次降级版逐位相同（表\ref{tab:layers}的0.0337），据此重写\ref{sec:chol}并新增\ref{sec:app-a2}。 \\
+审一下我的评测协议：校准用WikiText-2训练段，误差也在构造$H$的同一份$X$上算，问题在哪？ & 指出这是训练误差，会系统性高估二阶方法；$n<d_{\mathrm{in}}$时$H$秩亏，误差可被藏进未观测子空间。 & 改为训练段校准、测试段评测，重跑E3，原先“样本越多误差越大”的反常消失；这次协议修正写入\ref{sec:protocol}，作为方法边界的一部分。 \\
+官方实现同数据跑出57.93，我的85.71。帮我设计消融，把数据、顺序、数值三类因素分开。 & 建议五组对照：act-order、非顺序量化、fp32算术、激活扰动、8-bit无损性。 & 逐组跑并核对方向：act-order反而升到115.30，说明不是“少开开关”；扰动下稳定排除混沌解释，最终定位到浮点路径，整理为表\ref{tab:ablation}。 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+原则：AI生成的每条结论都要求可核验（公式对原文、数值对程序、引用对来源）；不可核验的内容一律标“待核”或删除。

@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# 大型数据与本地模型（由 scripts/prep_data.py 与用户自备）
+code/data/
+hf_models/
+
+# LaTeX 中间产物
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+
+# 系统
+.DS_Store
+Thumbs.db

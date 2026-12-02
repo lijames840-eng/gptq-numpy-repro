@@ -1,0 +1,180 @@
+\section{算法原理与关键矩阵推导}
+\label{sec:algo}
+
+本章按“基线$\to$单坐标最优$\to$整列共享$\to$分块$\to$稳定化”的顺序推进，与原论文方法一节一致，便于逐式对照：\ref{sec:rtn-base}是基线，\ref{sec:single}给出补偿的闭式解，\ref{sec:share}说明为什么所有行可以共用一次求逆，\ref{sec:column}把它写成列更新，\ref{sec:block}把列更新攒成矩阵乘，\ref{sec:chol}用一次分解替代反复降级。
+
+需要先分清两类步骤。\ref{sec:single}在“已量化坐标固定”的前提下是精确最优——目标本身就是二次的，不存在线性化误差；真正引入近似的是\ref{sec:share}的贪心列序，它用逐坐标最优代替联合最优。\ref{sec:column}至\ref{sec:chol}则是等价重写：分块不改变任何一列的决策，Cholesky只改变计算顺序。把“近似”与“重写”混为一谈，是读这类算法时最常见的误解。
+
+记号上，本章凡写$H$与$H^{-1}$均指\ref{sec:damp}节加了阻尼的$H_d$与$H_d^{-1}$；$F$表示尚未量化的自由坐标集，$q$表示当前量化的坐标，$U$是满足$H^{-1}=U^{\top}U$的上三角因子。这两个对象的基本性质——$H$对称正定、$U$上三角——是\ref{sec:chol}节全部推导的前提。
+
+图\ref{fig:pipeline}给出完整流程。上半部分是从校准输入到Cholesky因子的预处理：由$X$构造$H=2XX^{\top}+\lambda I$，再做分解得到$H^{-1}=U^{\top}U$。中间虚线框是逐列循环的三步——量化当前列、按$H^{-1}$给出的补偿量$\delta_q$、把误差外推到剩余列；块内循环，块末一次性补齐块外列。下半部分是输出与评测；最下方的虚线注记给出本报告使用的对照基线RTN，它跳过补偿两步，因此在同一网格上仍会系统性劣于GPTQ。
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=.95\textwidth]{figures/fig01_pipeline.pdf}
+\caption{GPTQ方法流程图}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{RTN基线}
+\label{sec:rtn-base}
+
+RTN对每个元素独立取最近网格点：
+\begin{equation}
+\label{eq:rtn}
+\hat w=q(w),
+\end{equation}
+对称均匀量化下，舍入误差满足$|w-q(w)|\le s/2$，与$H$无关。这正是它的局限：误差上界不区分方向，无法反映“哪一列的误差更贵”。本报告所有对比都以RTN为基线，且强制二者共用同一网格。
+
+\subsection{单坐标量化与OBS补偿}
+\label{sec:single}
+
+先看一行权重$w\in\mathbb{R}^{d}$。假设前$q-1$个坐标已经量化并固定，现在处理第$q$个坐标：它从$w_q$变为$q(w_q)$，产生误差$\delta=w_q-q(w_q)$。其余坐标仍可小幅调整，用来抵消这个误差。
+
+把误差向量记为$e=w-\hat w$。已量化的坐标不能再改，因此只有$F$上的分量是自由的；在这些分量上最小化$\frac{1}{2}e^{\top}He$，约束是$e_q=\delta$。系数$1/2$只是让梯度写成$He$而不带因子2，不影响最优解。构造拉格朗日函数
+\begin{equation}
+\label{eq:lagrange}
+L(e,\mu)=\frac{1}{2}e^{\top}He+\mu\left(e_q-\delta\right),
+\end{equation}
+对$e$求梯度并令其为零：$He+\mu\mathbf{1}_q=0$，其中$\mathbf{1}_q$是第$q$个标准基向量，于是$e=-\mu H^{-1}\mathbf{1}_q$。代回约束$e_q=-\mu(H^{-1})_{qq}=\delta$，解得$\mu=-\delta/(H^{-1})_{qq}$，从而
+\begin{equation}
+\label{eq:efree}
+e=-\delta\cdot\frac{(H^{-1})_{:,q}}{(H^{-1})_{qq}}.
+\end{equation}
+注意$e$是误差，权重需要向相反方向调整，因此更新量为
+\begin{equation}
+\label{eq:update}
+\Delta w=-e=\delta\cdot\frac{(H^{-1})_{:,q}}{(H^{-1})_{qq}}.
+\end{equation}
+三个要点。第一，该式只对尚未量化的坐标生效：已固定的坐标不能再改，故实际只取$(H^{-1})_{F,q}$，$F$为自由坐标集。第二，分母$(H^{-1})_{qq}$是“该坐标量化误差的加权代价”——它越大，说明这个方向越便宜，补偿步长越大。第三，上式对每一行都成立，且分母只依赖$q$与$H$，与具体是哪一行无关——这正是下一节“共享列序”的伏笔。
+
+该补偿式就是原论文Algorithm 1中列更新的依据；论文在正文里直接给出结论并使用，未展开拉格朗日推导，本报告把这一步补全，是为了让符号约定（特别是$e$与$\Delta w$的相反方向）可以被逐项核对——这也是第\ref{sec:tests}节T5的由来。需要说明，下面的$2\times2$算例同样是本报告为核验符号而补的，论文中没有该算例。
+
+一个$2\times2$的手算例子可以核对符号：取$H=\begin{bmatrix}2&1\\1&2\end{bmatrix}$，$w=(1.3,0.4)$，量化步长为1，则$\delta=0.3$，$(H^{-1})_{00}=2/3$，$(H^{-1})_{:,0}=(2/3,-1/3)$，代入该式得$\Delta w=(-0.3,+0.15)$，即量化后权重为$(1.0,0.55)$。直接验算$e^{\top}He$（拉格朗日函数中的$1/2$只差一个常数因子，不影响比较）：朴素舍入的代价是0.74，补偿后降到0.135，降幅82\%。这一算例已写入单元测试（第\ref{sec:tests}节T5）。
+
+还有一个值得记住的特例：令$H=I$，补偿向量$(H^{-1})_{F,q}$为零，更新就退化为“只在当前坐标上取整”，即RTN。也就是说，RTN并非与GPTQ并列的另一种算法，而是“认为所有方向等价”时的特例。第\ref{sec:e1}节合成数据上GPTQ不占优，正因为那里的$H$接近$cI$——补偿无从借力。
+
+\subsection{从单行到整列：共享列序}
+\label{sec:share}
+
+关键观察：$H=2XX^{\top}$只由$X$决定，与$W$无关。因此只要所有行按同一固定列序量化，自由坐标集$F$以及$(H^{-1})_{F,:}$对所有行都是同一个矩阵。于是逆矩阵的更新次数从$d_{\mathrm{row}}d_{\mathrm{col}}$降到$d_{\mathrm{col}}$，复杂度从$O(d_{\mathrm{row}}d_{\mathrm{col}}^{3})$降到$O(\max\{d_{\mathrm{row}}d_{\mathrm{col}}^{2},d_{\mathrm{col}}^{3}\})$，加速$\min(d_{\mathrm{row}},d_{\mathrm{col}})$倍。对$4096\times4096$的层，这是一个数量级以上的差别。反过来看，若逐行贪心，每行都要各自排序、各自维护一份逆矩阵，更新次数是$d_{\mathrm{row}}d_{\mathrm{col}}$；共享列序把与$d_{\mathrm{row}}$成正比的部分整体消掉，这才是量级上的改进，而不只是常数优化。
+
+论文进一步指出，贪心选序相对任意固定顺序的收益很小——被“晚量化、因而补偿空间更小”的权重抵消了。这条观察是原论文相对OBQ的第一个关键简化：OBQ需要为每个输出通道单独排序、单独维护逆矩阵，GPTQ只做一次。本报告沿用固定列序，未启用按激活幅值重排（该选项存在于官方实现中，论文的默认配置不启用它，本报告的对照实验也默认关闭）。
+
+\subsection{列更新与秩一结构}
+\label{sec:column}
+
+把该补偿式用到整列上。设第$j$列量化后为$\hat W_{:,j}$，该列的量化误差
+\begin{equation}
+\label{eq:colerr}
+\delta_j=W_{:,j}-\hat W_{:,j}\in\mathbb{R}^{d_{\mathrm{out}}},
+\end{equation}
+是$d_{\mathrm{out}}$维列向量；按对角元缩放后，补偿量为
+\begin{equation}
+\label{eq:scale}
+E_{:,j}=\frac{\delta_j}{U_{jj}},
+\end{equation}
+\begin{equation}
+\label{eq:colupdate}
+W_{:,j:}\leftarrow W_{:,j:}-E_{:,j}\,U_{j,:},
+\end{equation}
+式中$E_{:,j}$是缩放后的误差向量，最后一式对每一行同时成立，因此实现上是一次秩一更新（外积）：一次外积就把第$j$列的误差按$H^{-1}$的结构分摊到所有剩余列。误差不是被消灭，而是被搬家——搬到$H$认为便宜的方向上；后列再被量化时，已经“预支”了这部分补偿。
+
+\subsection{惰性分块}
+\label{sec:block}
+
+逐列更新的算术强度很低：每列只做一次外积，其余几乎全是访存。
+
+GPTQ的做法是分块：一次取$B=128$列，块内仍逐列量化，但更新只写到块尾；一个块处理完，再用一次矩阵乘把累计误差传播到块外。$B=128$取自原论文的设置，主要按GPU上矩阵乘的效率选定；由于分块不改变结果（本节的推理与测试T8），块宽只影响速度，不影响精度。块外传播一次完成，写成矩阵形式即
+\begin{equation}
+\label{eq:block}
+W_{:,i_2:}\leftarrow W_{:,i_2:}-E\,U_{i_1:i_2,\,i_2:},
+\end{equation}
+分块省下的是访存而不是算术：不分块时，$d_{\mathrm{col}}$次外积各触发一次整行写回；分块后每$B$列只写回一次，写回次数从$d_{\mathrm{col}}$降到$d_{\mathrm{col}}/B$，算术量不变。这也是\ref{sec:perf}节实测中“转置布局+分块”能把单层时间压下来的原因。
+
+为什么可以“晚一点”更新？因为第$i$列的舍入决策只依赖它自己之前的更新，块内后续列的更新此刻并不参与决策。所以把块外的更新推迟到块末，结果完全不变——这一点已由测试T8验证：$B=8$与不分块的结果逐元素相同（差0.0）。
+
+\subsection{数值稳定化：Cholesky重构}
+\label{sec:chol}
+
+\ref{sec:column}节的列更新在精确算术下成立，问题出在数值上：反复做秩一降级会让$H^{-1}$逐渐失去正定性。浮点误差逐步累积，某一步的对角元可能变成负数或极小值，剩余列被朝错误方向大幅修改，整层结果崩坏。模型越大、列越多，越容易遇到。
+
+论文的做法是换一条计算路径：不做$d_{\mathrm{col}}$次降级，而是一次性求出全部所需的行。依据是第$q$步其实只需要降级矩阵$H_F^{-1}$的第$q$行（从对角元起）。设
+\begin{equation}
+\label{eq:chol}
+H^{-1}=U^{\top}U,
+\end{equation}
+为$H^{-1}$的Cholesky分解（$U$上三角），则第$q$步所需的两个量都能由$U$直接读出：
+\begin{equation}
+\label{eq:cholrows}
+(H_F^{-1})_{q,:}=U_{qq}\,U_{q,:},\qquad (H_F^{-1})_{qq}=U_{qq}^{2}.
+\end{equation}
+第一式是分解本身；第二式说明：逐次降级后$H_F^{-1}$的第$q$行，除以它自己的对角元，恰好等于$U$的第$q$行除以$U_{qq}$。两式合起来，第$q$步的补偿量就是$-\delta\cdot U_{q,F}/U_{qq}$——只读$U$的一行、除一个数，不必再更新任何矩阵。
+
+这里有一个必须说清的差别：上式左边是逐次降级后的$H_F^{-1}$，不是原始$H^{-1}$。二者在$q=0$时相同，$q\ge1$时并不相等——原始$H^{-1}$的第$q$行是$U^{\top}U$的第$q$行，等于$\sum_{k\le q}U_{kq}U_{k,:}$，混入了前$q$行的贡献；降级矩阵已把前$q$个方向消掉，只剩$k=q$一项。本报告最初按“直接读原$H^{-1}$的尾部块”实现，误差显著偏高；改按$U$的行实现后，与逐次降级版逐位相同（差0.0），L0.fc1在4-bit、$g=128$下的相对输出误差为0.0337（表\ref{tab:layers}）。也就是说，朴素读法解的是另一个优化问题，Cholesky重构才是精确的。
+
+原论文对这处等价性只用一句话带过，未给出证明。本报告在附录\ref{sec:app-a}用分块Cholesky补出完整推导，并用测试T6把结论固定下来——这是本报告对原论文表述的一处补充。
+
+\subsection{完整算法}
+\label{sec:full-algo}
+
+\begin{algorithm}[h]
+\caption{GPTQ逐层量化}
+\label{alg:gptq}
+\KwIn{权重矩阵$W$，校准输入$X$，比特数$b$，分组$g$，阻尼比例$\lambda_0$，块宽$B$}
+\KwOut{量化权重$\hat W$}
+$H\leftarrow 2XX^{\top}$\;
+对$\mathrm{diag}(H)$为零的列，置$H_{jj}\leftarrow1$\;
+$\lambda\leftarrow\lambda_0\cdot\mathrm{mean}(\mathrm{diag}\,H)$;\quad $H\leftarrow H+\lambda I$\;
+按行（或按组）由$W$计算min-max网格$(s,z)$\;
+$U\leftarrow\mathrm{Cholesky}(H^{-1})$，满足$H^{-1}=U^{\top}U$\;
+$W_c\leftarrow W$;\quad $\hat W\leftarrow 0$\;
+\For{每个列块$[i_1,i_2)$（宽$B$，覆盖$1\dots d_{\mathrm{in}}$)}{
+  $E\leftarrow 0$\;
+  \For{$j\leftarrow i_1$ \KwTo $i_2$}{
+    $\hat w_j\leftarrow q(W_{c,:,j})$;\quad $\hat W_{:,j}\leftarrow\hat w_j$\;
+    $e_j\leftarrow\left(W_{c,:,j}-\hat w_j\right)/U_{jj}$\;
+    $W_{c,:,j:i_2}\leftarrow W_{c,:,j:i_2}-e_j\,U_{j,j:i_2}$\;
+  }
+  $W_{c,:,i_2+1:}\leftarrow W_{c,:,i_2+1:}-E\,U_{i_1:i_2,\,i_2+1:}$\;
+}
+\Return{$\hat W$}
+\end{algorithm}
+
+算法\ref{alg:gptq}与原论文的Algorithm 1逐行对应：开头几步是预处理（构造$H$、加阻尼、求Cholesky因子），随后是分块主循环，块内三步即论文的列更新，块末的一次矩阵乘是惰性传播。差别只在记号——本报告把因子显式记作$U$并写出$H^{-1}=U^{\top}U$，而论文直接用$H^{-1}$的元素表达同一件事。另有一处论文正文未展开、但官方实现明确处理的细节：若某列的对角元为零（该输入维在校准集中从未激活），求逆会奇异，官方做法是先把这些对角元置1参与分解，最后把对应列的量化权重直接置零；本报告沿用该处理，实测在被测层中这类列数为0，故对结果无影响。
+
+算法开头的几步是预处理，每一步都对应前面的一条例。先构造$H=2XX^{\top}$：它是目标函数的精确Hessian，只依赖校准输入而与权重无关，因此同一层只需算一次。对$\mathrm{diag}(H)$为零的列置1，是为了让后续Cholesky在“某些输入维从未激活”的退化情形下仍然存在——这类列对应的权重本来就对输出没有影响，量化成什么值都无关紧要。加阻尼$\lambda=\lambda_0\cdot\mathrm{mean}(\mathrm{diag}\,H)$有两个作用：保证分解存在（\ref{sec:calib}节实测$n<d_{\mathrm{in}}$时无阻尼必然失败），以及抑制$H$的估计误差。最后的$U$由$H^{-1}$分解得到，它把“每一步都对逆矩阵做秩一降级”换成“一次分解后按行取用”，这正是复杂度从$O(d_{\mathrm{row}}d_{\mathrm{col}}^{3})$降到$O(\max\{d_{\mathrm{row}}d_{\mathrm{col}}^{2},d_{\mathrm{col}}^{3}\})$的关键。
+
+随后的双层循环是算法的主体。外层按块宽$B$扫描列，块的存在并不影响结果，只是把“逐列外积”这种低算术强度的操作攒成一次矩阵乘（\ref{sec:block}节）。内层逐列处理：先按网格量化当前列得到$\hat w_j$，再用$e_j=(W_{c,:,j}-\hat w_j)/U_{jj}$把这一列的量化误差折算成补偿量，最后用一次秩一更新把它按$H^{-1}$的结构分摊给块内尚未量化的列。这里除的是$U_{jj}$，而不是$(H_F^{-1})_{jj}=U_{jj}^{2}$——分子$U_{j,j:}$同样带一个$U_{jj}$因子，约去后恰好等价于“除以$(H_F^{-1})_{jj}$”，因此一次除法即可。内层结束后，块内剩余列都已被补偿；块外的列由end之前的那次矩阵乘一次性补齐，这一步与逐列更新在代数上等价（\ref{sec:app-a}），测试T8用$B=8$与不分块对比，最大差为0.0。
+
+整个循环里$U$只被读、不被改写，这是\ref{sec:share}节“共享列序”的落地方式：$H$与权重无关，所以所有输出行共用一份逆矩阵，只需在预处理阶段算一次。这处写法与论文的差别看似只是记号，实则决定实现是否正确：若把“第$q$步取$H^{-1}$的第$q$行”照字面理解成原始逆矩阵，会系统性高估误差；按逐次降级后的矩阵（即$U$的行）实现，才与表\ref{tab:layers}的0.0337一致。
+
+\subsection{分组与列序}
+\label{sec:grouping}
+
+分组量化让每$g$列共享一组$(s,z)$，$g$越小精度越高、额外比特越多。原论文主表与分组实验用$g\in\{1024,128\}$，2-bit三值档用$g=8$；本报告取$\{\infty,128,64,32\}$，因为$g=16$与$8$的额外开销分别达到每权重1.13与2.25~bit，在本机可测的规模上收益已不明显。实验中$g$从$\infty$降到32，4-bit的相对输出误差从0.0668降到0.0344，代价是每权重多0.56~bit。列序方面，论文用固定列序；官方实现在分组时会用当前（已被补偿的）权重重新估计该组的$(s,z)$，这是一个实现细节，本报告为与论文口径一致，采用原始权重的网格。论文指出，分组之所以与GPTQ配合良好，正是因为组参数可以在量化的过程中用当前最新权重确定，而不必在量化前一次性固定；本报告的分组实验为与基线保持同一网格，仍用原始权重计算$(s,z)$，因此报告的收益是偏保守的下界。
+
+\subsection{复杂度与内存}
+\label{sec:complexity}
+
+把\ref{sec:share}至\ref{sec:chol}的每一步折算成时间与空间，得到表\ref{tab:complexity}。
+
+\begin{table}[h]
+\centering
+\caption{复杂度对照}
+\label{tab:complexity}
+\begin{tabular}{lll}
+\toprule
+步骤 & 时间 & 空间 \\
+\midrule
+构造$H$ & $O(n\,d_{\mathrm{in}}^{2})$ & $d_{\mathrm{in}}^{2}$ \\
+Cholesky与求逆 & $O(d_{\mathrm{in}}^{3})$ & $2d_{\mathrm{in}}^{2}$ \\
+逐列更新（分块） & $O(d_{\mathrm{out}}d_{\mathrm{in}}^{2})$ & 块内$d_{\mathrm{out}}\times B$ \\
+单层合计 & $O(\max\{d_{\mathrm{out}}d_{\mathrm{in}}^{2},d_{\mathrm{in}}^{3}\})$ & $O(d_{\mathrm{in}}^{2})$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+以OPT-1.3B的fc2（$2048\times8192$）为例，$d_{\mathrm{in}}=8192$，Cholesky一项就占单层时间的一半以上；这也解释了为什么实测中fc2是最慢的层（约22.7秒）。原论文给出的复杂度正是$O(\max\{d_{\mathrm{row}}d_{\mathrm{col}}^{2},d_{\mathrm{col}}^{3}\})$，并以此论证“相比OBQ的$O(d_{\mathrm{row}}d_{\mathrm{col}}^{3})$，在$d_{\mathrm{row}}$远大于$d_{\mathrm{col}}$的Transformer层上可获得数量级的加速”；本报告的实测耗时结构（分解占大头、逐列更新占小头）与这一分析吻合。
+
+内存上，$H$与$U$都是$d_{\mathrm{in}}\times d_{\mathrm{in}}$的稠密矩阵。以fc2的$d_{\mathrm{in}}=8192$为例，fp64下单矩阵约512~MB（$8192^{2}\times8$~B），二者并存时峰值约1~GB；$U$一旦算出，$H$即可释放，常驻的只有$U$。这正是1.3B必须逐block量化、且$d\ge1024$的分解要走GPU的直接原因（\ref{sec:perf}节）——它不是实现偏好，而是6~GB显存下唯一可行的安排。
